@@ -87,6 +87,12 @@ const SYNC_ALARM_RECEIVER = '<receiver android:name=".SyncAlarmReceiver" android
 if (!manifest.includes('.SyncAlarmReceiver"')) {
 	manifest = manifest.replace(/(<receiver android:name="\.ReminderReceiver"[^>]*\/>)/, `$1\n        ${SYNC_ALARM_RECEIVER}`);
 }
+// A timed task's progress notification (TaskProgress in Reminders.kt), on its own
+// for the same reason.
+const PROGRESS_RECEIVER = '<receiver android:name=".TaskProgressReceiver" android:exported="false" />';
+if (!manifest.includes('.TaskProgressReceiver"')) {
+	manifest = manifest.replace(/(<receiver android:name="\.ReminderReceiver"[^>]*\/>)/, `$1\n        ${PROGRESS_RECEIVER}`);
+}
 // Crash reports to Download/Tasks (CrashLog.kt). A provider starts with the
 // process; the high initOrder starts it before the others (WorkManager's), so a
 // crash in one of those is caught too.

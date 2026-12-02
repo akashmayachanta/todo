@@ -10,6 +10,8 @@
 //   same when Android holds the job back; BackgroundSync records each run.
 // - The notification's Snooze and Complete buttons go to ReminderActionReceiver,
 //   which edits the task through Rust (Native.reminderAction) without opening the app.
+// - A task with a due time and a duration also gets a start alarm in the schedule;
+//   TaskProgress then shows its progress until it ends, like a delivery's ETA.
 package dev.tasks.app
 
 import android.app.AlarmManager
@@ -78,7 +80,16 @@ object Native {
  * `remindAt` is the task's stored reminder, which the buttons hand back to Rust.
  * `duration` is how long the task takes, as shown ("1h 30m"), or "".
  */
-data class Reminder(val id: String, val title: String, val at: Long, val remindAt: String, val duration: String)
+data class Reminder(
+  val id: String,
+  val title: String,
+  val at: Long,
+  val remindAt: String,
+  val duration: String,
+  /** "reminder", or "start" for a timed task starting (TaskProgress), which runs `minutes`. */
+  val kind: String = "reminder",
+  val minutes: Int = 0,
+)
 
 object Reminders {
   const val CHANNEL = "reminders"
@@ -109,7 +120,10 @@ object Reminders {
       val arr = JSONArray(json ?: "[]")
       for (i in 0 until arr.length()) {
         val o = arr.getJSONObject(i)
-        out.add(Reminder(o.getString("id"), o.optString("title"), o.getLong("at"), o.optString("remindAt"), o.optString("duration")))
+        out.add(Reminder(
+          o.getString("id"), o.optString("title"), o.getLong("at"), o.optString("remindAt"), o.optString("duration"),
+          o.optString("kind", "reminder").ifEmpty { "reminder" }, o.optInt("minutes"),
+        ))
       }
     } catch (_: Exception) {}
     return out
@@ -121,6 +135,7 @@ object Reminders {
   }
 
   private fun alarmIntent(c: Context, r: Reminder): PendingIntent {
+    if (r.kind == "start") return TaskProgress.startIntent(c, r)
     val intent = Intent(c, ReminderReceiver::class.java)
       .putExtra(EXTRA_TASK, r.id)
       .putExtra(EXTRA_TITLE, r.title)
@@ -129,7 +144,10 @@ object Reminders {
     return PendingIntent.getBroadcast(c, code(r.id), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
-  /** Replaces the scheduled reminders with these (JSON: [{id, title, at, remindAt, duration}], at in ms). */
+  /**
+   * Replaces the scheduled reminders with these (JSON: [{kind, id, title, at, remindAt,
+   * duration, minutes}], at in ms). `kind: "start"` entries are timed tasks starting.
+   */
   @Synchronized
   fun schedule(c: Context, json: String) {
     val am = c.getSystemService(AlarmManager::class.java)
@@ -155,7 +173,7 @@ object Reminders {
     }
     val keep = JSONArray()
     for (r in upcoming) {
-      keep.put(org.json.JSONObject().put("id", r.id).put("title", r.title).put("at", r.at).put("remindAt", r.remindAt).put("duration", r.duration))
+      keep.put(org.json.JSONObject().put("id", r.id).put("title", r.title).put("at", r.at).put("remindAt", r.remindAt).put("duration", r.duration).put("kind", r.kind).put("minutes", r.minutes))
     }
     prefs(c).edit().putString(KEY_LIST, keep.toString()).apply()
   }
@@ -230,6 +248,15 @@ class ReminderActionReceiver : BroadcastReceiver() {
     val action = when (intent.action) {
       Reminders.ACTION_SNOOZE -> "snooze"
       Reminders.ACTION_COMPLETE -> "complete"
+      TaskProgress.ACTION_COMPLETE -> {
+        TaskProgress.stop(c, id)
+        completeTimed(c, id)
+        return
+      }
+      TaskProgress.ACTION_DISMISS -> {
+        TaskProgress.stop(c, id)
+        return
+      }
       else -> return
     }
     NotificationManagerCompat.from(c).cancel(Reminders.code(id))
@@ -250,6 +277,175 @@ class ReminderActionReceiver : BroadcastReceiver() {
         pending.finish()
       }
     }.start()
+  }
+}
+
+/** Ticks a task from its progress notification, as the home widget does. */
+private fun BroadcastReceiver.completeTimed(c: Context, id: String) {
+  val dir = Reminders.dataDir(c) ?: return
+  val app = c.applicationContext
+  val pending = goAsync()
+  Thread {
+    try {
+      val json = Native.widgetComplete(dir, id)
+      if (json != null) {
+        Reminders.schedule(app, json)
+        SyncWorker.runOnce(app)
+      }
+      HomeWidgets.refreshAll(app)
+    } catch (_: Throwable) {
+    } finally {
+      pending.finish()
+    }
+  }.start()
+}
+
+/**
+ * A timed task running (one with a due time and a duration), shown like a delivery's
+ * ETA: an ongoing notification with a progress bar from its start to its end and a
+ * live countdown. The start alarm (scheduled with the reminders) posts it; a tick
+ * alarm moves the bar about once a minute while the phone is awake. The tick doesn't
+ * wake the phone, so it costs nothing asleep; the countdown runs on its own. At the
+ * end it says the time is up.
+ */
+object TaskProgress {
+  const val CHANNEL = "task-progress"
+  const val ACTION_START = "dev.tasks.app.PROGRESS_START"
+  const val ACTION_TICK = "dev.tasks.app.PROGRESS_TICK"
+  const val ACTION_COMPLETE = "dev.tasks.app.PROGRESS_COMPLETE"
+  const val ACTION_DISMISS = "dev.tasks.app.PROGRESS_DISMISS"
+  const val EXTRA_START = "dev.tasks.app.start"
+  const val EXTRA_END = "dev.tasks.app.end"
+  private const val TICK_MS = 60_000L
+
+  /** Apart from the task's reminder, which uses Reminders.code(id). */
+  fun code(id: String): Int = Reminders.code("$id:progress")
+
+  private fun intent(c: Context, action: String, id: String, title: String, start: Long, end: Long): Intent =
+    Intent(c, TaskProgressReceiver::class.java)
+      .setAction(action)
+      .putExtra(Reminders.EXTRA_TASK, id)
+      .putExtra(Reminders.EXTRA_TITLE, title)
+      .putExtra(EXTRA_START, start)
+      .putExtra(EXTRA_END, end)
+
+  /** The start alarm's intent; Reminders.schedule sets and cancels it. */
+  fun startIntent(c: Context, r: Reminder): PendingIntent {
+    val i = intent(c, ACTION_START, r.id, r.title, r.at, r.at + r.minutes * 60_000L)
+    return PendingIntent.getBroadcast(c, code(r.id), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  }
+
+  /** Its own action, so cancelling a tick never cancels the start alarm. */
+  private fun tickIntent(c: Context, id: String, title: String, start: Long, end: Long): PendingIntent {
+    val i = intent(c, ACTION_TICK, id, title, start, end)
+    return PendingIntent.getBroadcast(c, code(id), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  }
+
+  fun ensureChannel(c: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    // Default importance: the start sounds once (setOnlyAlertOnce); the ticks are silent.
+    val channel = NotificationChannel(CHANNEL, "Task in progress", NotificationManager.IMPORTANCE_DEFAULT)
+    channel.description = "A timed task's progress while it runs"
+    c.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+  }
+
+  /** Shows (or updates) the notification and sets the next tick. */
+  fun show(c: Context, id: String, title: String, start: Long, end: Long) {
+    ensureChannel(c)
+    val now = System.currentTimeMillis()
+    val total = (end - start).coerceAtLeast(1)
+    val done = now >= end
+    val code = code(id)
+    val open = Intent(c, MainActivity::class.java)
+      .putExtra(Reminders.EXTRA_TASK, id)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val tap = PendingIntent.getActivity(c, code, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val n = NotificationCompat.Builder(c, CHANNEL)
+      .setSmallIcon(R.drawable.ic_stat_reminder)
+      .setColor(0xFF14532D.toInt())
+      .setContentTitle(title.ifEmpty { "Task" })
+      .setContentIntent(tap)
+      .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+      .setOnlyAlertOnce(true)
+      .setWhen(end)
+      .setShowWhen(true)
+      .addAction(0, "Complete", button(c, ACTION_COMPLETE, id))
+    if (done) {
+      n.setContentText("Time's up · ${minutesText(total)}")
+        .setProgress(100, 100, false)
+        .setOngoing(false)
+        .setAutoCancel(true)
+    } else {
+      val elapsed = (now - start).coerceIn(0, total)
+      n.setContentText("${minutesText(end - now)} left · ends ${clock(c, end)}")
+        .setSubText("${elapsed * 100 / total}%")
+        .setProgress(1000, (elapsed * 1000 / total).toInt(), false)
+        .setOngoing(true)
+        .setUsesChronometer(true)
+        .setChronometerCountDown(true)
+        .addAction(0, "Dismiss", button(c, ACTION_DISMISS, id))
+    }
+    try {
+      NotificationManagerCompat.from(c).notify(code, n.build())
+    } catch (_: SecurityException) {
+      return // Notifications are off for the app.
+    }
+    if (!done) armTick(c, id, title, start, end, minOf(now + TICK_MS, end))
+  }
+
+  /** A non-waking alarm: when the phone is asleep it fires as it next wakes. */
+  private fun armTick(c: Context, id: String, title: String, start: Long, end: Long, at: Long) {
+    val am = c.getSystemService(AlarmManager::class.java)
+    val pi = tickIntent(c, id, title, start, end)
+    try {
+      if (Reminders.canExact(c)) am.setExact(AlarmManager.RTC, at, pi) else am.set(AlarmManager.RTC, at, pi)
+    } catch (_: SecurityException) {
+      am.set(AlarmManager.RTC, at, pi)
+    }
+  }
+
+  /** Removes the notification and its tick. */
+  fun stop(c: Context, id: String) {
+    c.getSystemService(AlarmManager::class.java).cancel(tickIntent(c, id, "", 0, 0))
+    NotificationManagerCompat.from(c).cancel(code(id))
+  }
+
+  /** A button's intent; its action keeps it apart from the reminder's buttons. */
+  private fun button(c: Context, action: String, id: String): PendingIntent {
+    val i = Intent(c, ReminderActionReceiver::class.java)
+      .setAction(action)
+      .putExtra(Reminders.EXTRA_TASK, id)
+      .putExtra(Reminders.EXTRA_REMIND_AT, "")
+    return PendingIntent.getBroadcast(c, code(id), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  }
+
+  /** "1h 5m", "12m", "<1m", rounded up. */
+  private fun minutesText(ms: Long): String {
+    if (ms < 60_000) return "<1m"
+    val m = (ms + 59_999) / 60_000
+    val h = m / 60
+    val r = m % 60
+    return when {
+      h == 0L -> "${r}m"
+      r == 0L -> "${h}h"
+      else -> "${h}h ${r}m"
+    }
+  }
+
+  /** The phone's clock format: "16:30" or "4:30 PM". */
+  private fun clock(c: Context, at: Long): String =
+    android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date(at))
+}
+
+/** A timed task's start alarm, or its progress tick. */
+class TaskProgressReceiver : BroadcastReceiver() {
+  override fun onReceive(c: Context, intent: Intent) {
+    val id = intent.getStringExtra(Reminders.EXTRA_TASK) ?: return
+    val title = intent.getStringExtra(Reminders.EXTRA_TITLE) ?: ""
+    val start = intent.getLongExtra(TaskProgress.EXTRA_START, 0)
+    val end = intent.getLongExtra(TaskProgress.EXTRA_END, 0)
+    if (start == 0L || end <= start) return
+    TaskProgress.show(c, id, title, start, end)
   }
 }
 

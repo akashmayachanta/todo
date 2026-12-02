@@ -11,6 +11,7 @@
 	import type { UpcomingDays } from '$lib/components/tasks/shared';
 	import { ACCENTS, ACCENT_SWATCH, FONTS, accentStore, fontStore, modePref, modeStore, setAccent, setFont, setModePref, type ModePref } from '$lib/stores/theme';
 	import Select from '$lib/components/Select.svelte';
+	import { NEXT_COUNT_MAX, loadNextCount, saveNextCount } from '$lib/components/tasks/focusTimer';
 	import { quickAddKeys } from '$lib/stores/taskQuickAdd';
 	import Avatar from './Avatar.svelte';
 	import ShortcutInput from './ShortcutInput.svelte';
@@ -246,9 +247,11 @@
 
 	// ── Desktop ──────────────────────────────────────────────────────────────
 
-	type DesktopSettings = { quick_add: string | null; show_hide: string | null; launch_at_startup: boolean; start_minimized: boolean };
+	type DesktopSettings = { quick_add: string | null; show_hide: string | null; launch_at_startup: boolean; start_minimized: boolean; focus_timer: boolean };
 	let desktop = $state<DesktopSettings | null>(null);
 	let desktopBusy = $state(false);
+	let timerNext = $state(loadNextCount());
+	const TIMER_NEXT_CHOICES = Array.from({ length: NEXT_COUNT_MAX + 1 }, (_, n) => ({ value: n, label: String(n) }));
 
 	onMount(() => {
 		if (status.platform !== 'android' && status.platform !== 'web') {
@@ -260,7 +263,9 @@
 		if (!desktop || desktopBusy) return;
 		desktopBusy = true;
 		try {
-			desktop = await call<DesktopSettings>('app_desktop_set', { data: { ...desktop, ...patch } });
+			// Read them again first: closing the focus timer turns it off behind this dialog's back.
+			const saved = (await call<DesktopSettings | null>('app_desktop_get')) ?? desktop;
+			desktop = await call<DesktopSettings>('app_desktop_set', { data: { ...saved, ...patch } });
 			quickAddKeys.set(desktop.quick_add);
 		} catch (err) {
 			toast.error(errorDetail(err));
@@ -862,6 +867,27 @@
 									</span>
 									<input type="checkbox" role="switch" class="set-switch" checked={desktop.start_minimized} disabled={desktopBusy}
 										onchange={(e) => saveDesktop({ start_minimized: e.currentTarget.checked })} />
+								</label>
+							</div>
+						</div>
+						<div class="set-group">
+							<span class="set-label">Focus timer</span>
+							<div class="set-toggles">
+								<label class="set-toggle">
+									<span class="set-toggle-text">
+										<span class="set-toggle-label">Show focus timer</span>
+										<span class="set-hint">A small window on top of other apps with the task scheduled now, its time left and what's next.</span>
+									</span>
+									<input type="checkbox" role="switch" class="set-switch" checked={desktop.focus_timer} disabled={desktopBusy}
+										onchange={(e) => saveDesktop({ focus_timer: e.currentTarget.checked })} />
+								</label>
+								<label class="set-toggle">
+									<span class="set-toggle-text">
+										<span class="set-toggle-label">Next tasks to show</span>
+										<span class="set-hint">How many upcoming tasks the timer lists under Next.</span>
+									</span>
+									<Select id="settings-timer-next" value={timerNext} options={TIMER_NEXT_CHOICES}
+										onchange={(v) => { timerNext = Number(v); saveNextCount(timerNext); }} />
 								</label>
 							</div>
 						</div>

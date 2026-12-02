@@ -36,11 +36,13 @@ pub struct DesktopPrefs {
     pub show_hide: Option<String>,
     /// Opening the app (not only at login) leaves the window in the tray.
     pub start_minimized: bool,
+    /// The focus timer window (widgets.rs) is shown.
+    pub focus_timer: bool,
 }
 
 impl Default for DesktopPrefs {
     fn default() -> Self {
-        DesktopPrefs { quick_add: Some("Alt+N".into()), show_hide: None, start_minimized: false }
+        DesktopPrefs { quick_add: Some("Alt+N".into()), show_hide: None, start_minimized: false, focus_timer: false }
     }
 }
 

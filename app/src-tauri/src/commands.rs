@@ -291,6 +291,7 @@ async fn finish_sign_in(app: &AppHandle, st: &Arc<AppState>, server: ServerInfo,
     {
         crate::widgets::close_windows(app);
         crate::widgets::reopen_pins(app);
+        crate::widgets::reopen_timer(app);
     }
     // The page may still show another account's tasks.
     let _ = app.emit(crate::syncer::EVENT_CHANGED, 0);
@@ -513,9 +514,9 @@ pub fn app_desktop_get(app: AppHandle) -> Option<serde_json::Value> {
 }
 
 /// Saves Settings → Desktop and puts it in effect; fails (changing nothing) when a
-/// shortcut can't be registered.
+/// shortcut can't be registered. Async: it may open the focus timer (see widgets.rs).
 #[tauri::command]
-pub fn app_desktop_set(app: AppHandle, st: St, data: serde_json::Value) -> Res<serde_json::Value> {
+pub async fn app_desktop_set(app: AppHandle, st: St<'_>, data: serde_json::Value) -> Res<serde_json::Value> {
     #[cfg(desktop)]
     {
         let data: crate::desktop::DesktopSettings = serde_json::from_value(data).map_err(|e| fail(400, e.to_string()))?;

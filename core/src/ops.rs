@@ -534,6 +534,22 @@ pub fn upcoming_reminders(conn: &Connection, from: &str) -> Result<Vec<Task>> {
     )
 }
 
+/// The open tasks that start at a set time and have a duration, due on or after
+/// `from_date` (YYYY-MM-DD), soonest first. Android shows these as a progress bar
+/// while they run.
+pub fn upcoming_timed(conn: &Connection, from_date: &str) -> Result<Vec<Task>> {
+    query(
+        conn,
+        &format!(
+            "SELECT {TASK_COLS} FROM tasks t WHERE t.deleted_at IS NULL AND t.completed_at IS NULL
+             AND t.due_date >= ?1 AND t.due_time IS NOT NULL AND t.duration_minutes IS NOT NULL
+             ORDER BY t.due_date, t.due_time"
+        ),
+        &[&from_date],
+        task_row,
+    )
+}
+
 /// The open tasks with a reminder in [from, to), soonest first.
 pub fn reminders_between(conn: &Connection, from: &str, to: &str) -> Result<Vec<Task>> {
     query(

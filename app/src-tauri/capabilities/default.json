@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Every window (main, the quick add popup, the pins): core APIs (events), notifications, opening links in the browser, and dragging the frameless windows. The app's own tasks_* and app_* commands are allowed by default.",
-  "windows": ["main", "quick", "pin-*"],
+  "description": "Every window (main, the quick add popup, the pins, the focus timer): core APIs (events), notifications, opening links in the browser, and dragging the frameless windows. The app's own tasks_* and app_* commands are allowed by default.",
+  "windows": ["main", "quick", "pin-*", "focus-timer"],
   "permissions": ["core:default", "core:window:allow-start-dragging", "notification:default", "opener:default"]
 }

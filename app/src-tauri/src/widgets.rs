@@ -54,6 +54,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         }
     });
     reopen_pins(app);
+    reopen_timer(app);
     Ok(())
 }
 
@@ -180,14 +181,84 @@ pub fn reopen_pins(app: &AppHandle) {
     }
 }
 
-/// Signing out: the windows go, but the pins stay saved for the next sign-in.
+// ── The focus timer ──────────────────────────────────────────────────────────
+
+/// A small always-on-top window with the task scheduled now and the next one
+/// (routes/widget/timer). Settings → Desktop turns it on; closing it turns it off.
+pub const TIMER: &str = "focus-timer";
+
+fn open_timer_window(app: &AppHandle, focus: bool) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(TIMER) {
+        return window.show();
+    }
+    let window = WebviewWindowBuilder::new(app, TIMER, WebviewUrl::App("widget/timer".into()))
+        .title("Focus timer")
+        .inner_size(320.0, 160.0)
+        .min_inner_size(240.0, 90.0)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .maximizable(false)
+        .focused(focus)
+        .build()?;
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { .. } = event {
+            turn_off_timer(&handle);
+        }
+    });
+    Ok(())
+}
+
+fn turn_off_timer(app: &AppHandle) {
+    let Some(st) = app.try_state::<Arc<AppState>>() else {
+        return;
+    };
+    let mut config: AppConfig = lock(&st.config).clone();
+    config.desktop.focus_timer = false;
+    if let Err(e) = st.save_config(config) {
+        eprintln!("Can't save the focus timer setting: {e}");
+    }
+}
+
+/// Opens or removes the timer to match the setting; doesn't save it. Opening it
+/// needs a signed-in app, like the pins.
+pub fn set_focus_timer(app: &AppHandle, on: bool) -> Result<(), String> {
+    if on {
+        let st = app.state::<Arc<AppState>>();
+        let signed_in = lock(&st.config).server.is_some() && st.token().is_some();
+        if signed_in {
+            open_timer_window(app, true).map_err(|e| e.to_string())?;
+        }
+    } else if let Some(window) = app.get_webview_window(TIMER) {
+        // `destroy` skips the close request, which would save the setting again.
+        let _ = window.destroy();
+    }
+    Ok(())
+}
+
+/// Opens the timer when it's turned on and the app is signed in. It doesn't take the focus.
+pub fn reopen_timer(app: &AppHandle) {
+    let Some(st) = app.try_state::<Arc<AppState>>() else {
+        return;
+    };
+    let config = lock(&st.config).clone();
+    if !config.desktop.focus_timer || config.server.is_none() || st.token().is_none() {
+        return;
+    }
+    if let Err(e) = open_timer_window(app, false) {
+        eprintln!("Can't open the focus timer: {e}");
+    }
+}
+
+/// Signing out: the windows go, but the pins and the timer stay saved for the next sign-in.
 /// `destroy` skips the close request, which would unpin them.
 pub fn close_windows(app: &AppHandle) {
     if let Err(e) = app.save_window_state(PIN_STATE) {
         eprintln!("Can't save where the pins are: {e}");
     }
     for (label, window) in app.webview_windows() {
-        if label.starts_with("pin-") {
+        if label.starts_with("pin-") || label == TIMER {
             let _ = window.destroy();
         } else if label == QUICK {
             let _ = window.hide();

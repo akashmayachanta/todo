@@ -48,6 +48,7 @@ winreg = "0.56"
 # the toasts themselves (reminders.rs).
 windows = { version = "0.62", features = [
   "Data_Xml_Dom",
+  "Foundation_Collections",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "UI_Notifications",

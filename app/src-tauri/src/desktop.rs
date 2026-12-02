@@ -24,6 +24,8 @@ pub struct DesktopSettings {
     pub show_hide: Option<String>,
     pub launch_at_startup: bool,
     pub start_minimized: bool,
+    #[serde(default)]
+    pub focus_timer: bool,
 }
 
 /// The tray's items that show a setting, so a change in Settings reaches them.
@@ -114,6 +116,7 @@ pub fn get(app: &AppHandle) -> DesktopSettings {
         show_hide: prefs.show_hide,
         launch_at_startup: app.autolaunch().is_enabled().unwrap_or(false),
         start_minimized: prefs.start_minimized,
+        focus_timer: prefs.focus_timer,
     }
 }
 
@@ -123,6 +126,7 @@ pub fn set(app: &AppHandle, st: &AppState, data: DesktopSettings) -> Result<Desk
         quick_add: blank(data.quick_add),
         show_hide: blank(data.show_hide),
         start_minimized: data.start_minimized,
+        focus_timer: data.focus_timer,
     };
     let before = lock(&st.config).desktop.clone();
     if next.quick_add != before.quick_add || next.show_hide != before.show_hide {
@@ -142,6 +146,7 @@ pub fn set(app: &AppHandle, st: &AppState, data: DesktopSettings) -> Result<Desk
     config.desktop = next;
     st.save_config(config)?;
     refresh_tray(app);
+    crate::widgets::set_focus_timer(app, data.focus_timer)?;
     Ok(get(app))
 }
 

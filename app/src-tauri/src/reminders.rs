@@ -41,8 +41,21 @@ pub(crate) fn duration_text(minutes: Option<i64>) -> Option<String> {
     })
 }
 
-/// The link a toast's buttons open: `open/<id>`, `snooze/<id>/<remind_at>` or
-/// `complete/<id>/<remind_at>`. A bare `open` just shows the app.
+/// When a timed task (one with a due time and a duration) runs: (start, end) in
+/// ms, its due time read as local time. Windows and Android show its progress.
+#[cfg(any(windows, mobile))]
+pub(crate) fn timed_span(t: &tasks_core::Task) -> Option<(i64, i64)> {
+    use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
+    let date = NaiveDate::parse_from_str(t.due_date.as_deref()?, "%Y-%m-%d").ok()?;
+    let time = NaiveTime::parse_from_str(t.due_time.as_deref()?, "%H:%M").ok()?;
+    let minutes = t.duration_minutes.filter(|m| *m > 0)?;
+    let start = Local.from_local_datetime(&date.and_time(time)).earliest()?.timestamp_millis();
+    Some((start, start + minutes * 60_000))
+}
+
+/// The link a toast's buttons open: `open/<id>`, `snooze/<id>/<remind_at>`,
+/// `complete/<id>/<remind_at>`, or `done/<id>` (a progress toast's Complete).
+/// A bare `open` just shows the app.
 const TOAST_LINK: &str = "tasks-app:";
 
 /// Is this a button that does its work without showing the window?
@@ -170,12 +183,28 @@ pub async fn run(app: AppHandle, st: Arc<AppState>) {
 #[cfg(desktop)]
 fn until_next(st: &AppState) -> Option<std::time::Duration> {
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let next = {
+    let (next, start) = {
         let conn = crate::state::lock(&st.db);
         let from = tasks_core::time::iso(chrono::Utc::now());
-        tasks_core::ops::upcoming_reminders(&conn, &from).ok()?.into_iter().next()?
+        let next = tasks_core::ops::upcoming_reminders(&conn, &from).ok().and_then(|v| v.into_iter().next());
+        // A timed task's start shows its progress toast (Windows).
+        #[cfg(windows)]
+        let start = tasks_core::ops::upcoming_timed(&conn, &chrono::Local::now().date_naive().to_string())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(timed_span)
+            .map(|(s, _)| s)
+            .filter(|s| *s > now_ms)
+            .min();
+        #[cfg(not(windows))]
+        let start: Option<i64> = None;
+        (next, start)
     };
-    let at = tasks_core::time::instant_ms(next.remind_at.as_deref()?)?;
+    let reminder = next.and_then(|t| tasks_core::time::instant_ms(t.remind_at.as_deref()?));
+    let at = match (reminder, start) {
+        (Some(a), Some(b)) => a.min(b),
+        (a, b) => a.or(b)?,
+    };
     // A little past the due time, so fire_due's window includes it.
     Some(std::time::Duration::from_millis((at - now_ms).max(0) as u64 + 200))
 }
@@ -220,6 +249,10 @@ fn fire_due(app: &AppHandle, st: &Arc<AppState>) {
         }
         fired.push(key);
         any = true;
+    }
+    #[cfg(windows)]
+    {
+        any |= progress::tick(app, st, &mut fired, hour12);
     }
     if any {
         let keep = fired.len().saturating_sub(200);
@@ -285,6 +318,181 @@ fn show_toast(app: &AppHandle, task: &tasks_core::Task, hour12: bool) -> Result<
     Ok(())
 }
 
+/// Progress toasts for timed tasks (a due time and a duration), like a delivery's
+/// ETA: at the start a toast shows a progress bar and the time left, and each pass
+/// of the reminder loop (30 s at most) moves it on. Updates go through the toast's
+/// tag, so it doesn't pop up again. It ends at "Time's up", and it goes away when
+/// the task is completed or rescheduled, on any device. One whose start was missed
+/// while the app was closed shows if the task is still running.
+#[cfg(windows)]
+mod progress {
+    use std::sync::{Arc, Mutex};
+
+    use tauri::AppHandle;
+    use windows::core::HSTRING;
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{
+        NotificationData, NotificationUpdateResult, ToastNotification, ToastNotificationManager, ToastNotifier,
+    };
+
+    use super::{duration_text, timed_span, xml_escape, TOAST_LINK};
+    use crate::state::AppState;
+
+    const GROUP: &str = "progress";
+
+    struct Running {
+        id: String,
+        title: String,
+        start: i64,
+        end: i64,
+        /// The user closed its toast; it isn't shown again for this run.
+        gone: bool,
+    }
+
+    /// The toasts being moved on. Lost when the app closes; the next pass picks
+    /// still-running ones up again from `fired`.
+    static RUNNING: Mutex<Vec<Running>> = Mutex::new(Vec::new());
+
+    /// Starts, moves on and ends the progress toasts. True when `fired` changed.
+    pub(super) fn tick(app: &AppHandle, st: &Arc<AppState>, fired: &mut Vec<String>, hour12: bool) -> bool {
+        use chrono::{Duration, Local, Utc};
+
+        let now = Utc::now().timestamp_millis();
+        // From yesterday, for a task that runs past midnight.
+        let from = (Local::now().date_naive() - Duration::days(1)).to_string();
+        let timed = {
+            let conn = crate::state::lock(&st.db);
+            tasks_core::ops::upcoming_timed(&conn, &from).unwrap_or_default()
+        };
+        let mut running = crate::state::lock(&RUNNING);
+        let mut changed = false;
+        for task in &timed {
+            let Some((start, end)) = timed_span(task) else { continue };
+            if start > now || end <= now || running.iter().any(|r| r.id == task.id && r.start == start) {
+                continue;
+            }
+            let mut r = Running { id: task.id.clone(), title: tasks_core::plain_title(&task.title), start, end, gone: false };
+            let key = format!("start:{}:{start}", task.id);
+            if !fired.contains(&key) {
+                if let Err(e) = show(app, &r, now, hour12) {
+                    eprintln!("Can't show the progress toast: {e}");
+                    r.gone = true;
+                }
+                fired.push(key);
+                changed = true;
+            }
+            running.push(r);
+        }
+        running.retain_mut(|r| {
+            let current = timed.iter().find(|t| t.id == r.id).and_then(timed_span);
+            if current != Some((r.start, r.end)) {
+                // Completed, deleted or rescheduled.
+                if !r.gone {
+                    remove(app, &r.id);
+                }
+                return false;
+            }
+            if r.gone {
+                return now < r.end;
+            }
+            match update(app, r, now) {
+                Ok(true) => now < r.end,
+                // Closed by the user: keep it, so it isn't shown again.
+                Ok(false) => {
+                    r.gone = true;
+                    now < r.end
+                }
+                Err(e) => {
+                    eprintln!("Can't update the progress toast: {e}");
+                    false
+                }
+            }
+        });
+        changed
+    }
+
+    fn notifier(app: &AppHandle) -> windows::core::Result<ToastNotifier> {
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app.config().identifier.as_str()))
+    }
+
+    fn tag(id: &str) -> HSTRING {
+        // Tags are at most 64 characters.
+        HSTRING::from(id.chars().take(64).collect::<String>())
+    }
+
+    /// The bar's values: how far along, "35m left" (or "Time's up"), and the percent.
+    fn data(r: &Running, now: i64) -> windows::core::Result<NotificationData> {
+        let total = (r.end - r.start).max(1);
+        let elapsed = (now - r.start).clamp(0, total);
+        let (status, value_text) = if now >= r.end {
+            ("Time's up".to_string(), "Done".to_string())
+        } else {
+            let left = duration_text(Some((r.end - now + 59_999) / 60_000)).unwrap_or_default();
+            (format!("{left} left"), format!("{}%", elapsed * 100 / total))
+        };
+        let data = NotificationData::new()?;
+        let values = data.Values()?;
+        values.Insert(&HSTRING::from("progressValue"), &HSTRING::from(format!("{:.3}", elapsed as f64 / total as f64)))?;
+        values.Insert(&HSTRING::from("progressStatus"), &HSTRING::from(status))?;
+        values.Insert(&HSTRING::from("progressValueString"), &HSTRING::from(value_text))?;
+        // Later updates must have a higher number; seconds will do.
+        data.SetSequenceNumber((now / 1000) as u32)?;
+        Ok(data)
+    }
+
+    /// "16:00–17:30 · 1h 30m", or "4:00 PM–5:30 PM · 1h 30m" with `hour12`.
+    fn span_text(r: &Running, hour12: bool) -> String {
+        use chrono::{Local, TimeZone};
+        let fmt = if hour12 { "%-I:%M %p" } else { "%H:%M" };
+        let at = |ms: i64| Local.timestamp_millis_opt(ms).single().map(|t| t.format(fmt).to_string()).unwrap_or_default();
+        let minutes = duration_text(Some((r.end - r.start) / 60_000)).unwrap_or_default();
+        format!("{}–{} · {minutes}", at(r.start), at(r.end))
+    }
+
+    fn show(app: &AppHandle, r: &Running, now: i64, hour12: bool) -> Result<(), Box<dyn std::error::Error>> {
+        let title = xml_escape(&r.title);
+        let line = xml_escape(&span_text(r, hour12));
+        let open = xml_escape(&format!("{TOAST_LINK}open/{}", r.id));
+        let done = xml_escape(&format!("{TOAST_LINK}done/{}", r.id));
+        // {progress…} are bound to the toast's data, which update() replaces.
+        let xml = format!(
+            r#"<toast launch="{open}" activationType="protocol">
+  <visual><binding template="ToastGeneric">
+    <text>{title}</text><text>{line}</text>
+    <progress value="{{progressValue}}" valueStringOverride="{{progressValueString}}" status="{{progressStatus}}"/>
+  </binding></visual>
+  <actions>
+    <action content="Complete" arguments="{done}" activationType="protocol"/>
+    <action content="Dismiss" arguments="dismiss" activationType="system"/>
+  </actions>
+</toast>"#
+        );
+        let doc = XmlDocument::new()?;
+        doc.LoadXml(&HSTRING::from(xml))?;
+        let toast = ToastNotification::CreateToastNotification(&doc)?;
+        toast.SetTag(&tag(&r.id))?;
+        toast.SetGroup(&HSTRING::from(GROUP))?;
+        toast.SetData(&data(r, now)?)?;
+        notifier(app)?.Show(&toast)?;
+        Ok(())
+    }
+
+    /// False when the toast is gone (closed by the user).
+    fn update(app: &AppHandle, r: &Running, now: i64) -> windows::core::Result<bool> {
+        let result = notifier(app)?.UpdateWithTagAndGroup(&data(r, now)?, &tag(&r.id), &HSTRING::from(GROUP))?;
+        Ok(result != NotificationUpdateResult::NotificationNotFound)
+    }
+
+    fn remove(app: &AppHandle, id: &str) {
+        let removed = ToastNotificationManager::History().and_then(|h| {
+            h.RemoveGroupedTagWithId(&tag(id), &HSTRING::from(GROUP), &HSTRING::from(app.config().identifier.as_str()))
+        });
+        if let Err(e) = removed {
+            eprintln!("Can't remove the progress toast: {e}");
+        }
+    }
+}
+
 /// Runs a toast's button if `args` holds its link. False when there is no link.
 #[cfg(desktop)]
 pub fn handle_toast_action(app: &AppHandle, args: &[String]) -> bool {
@@ -308,6 +516,23 @@ pub fn handle_toast_action(app: &AppHandle, args: &[String]) -> bool {
             Ok(false) => open(id),
             Err(e) => eprintln!("Can't {action} the task: {e}"),
         },
+        // A progress toast's Complete. The loop then drops the toast.
+        (Some("done"), Some(id), _) => {
+            let done = crate::commands::db(&st, true, |conn, ctx| {
+                if tasks_core::ops::get_task(conn, id)?.completed_at.is_some() {
+                    return Ok(false);
+                }
+                tasks_core::ops::complete_task(conn, ctx, id, chrono::Local::now().date_naive())?;
+                Ok(true)
+            });
+            match done {
+                Ok(_) => {
+                    let _ = app.emit(crate::syncer::EVENT_CHANGED, 1);
+                    st.reminders_wake.notify_one();
+                }
+                Err(e) => eprintln!("Can't complete the task: {e}"),
+            }
+        }
         _ => crate::show_main(app),
     }
     true
@@ -345,21 +570,41 @@ const MAX_SCHEDULED: usize = 200;
 /// takes them (android/java/Reminders.kt): `[{id, title, at, remindAt, duration}]`, at in ms.
 /// `remindAt` is the stored value, which the notification's buttons hand back.
 /// `duration` is the text shown ("1h 30m"), or "" without one.
+///
+/// It also holds a `kind: "start"` entry for each task with a due time and a
+/// duration: `at` is when it starts (local time) and `minutes` how long it runs.
+/// Android then shows its progress, like a delivery's ETA. Reminders have
+/// `kind: "reminder"`.
 #[cfg(mobile)]
 pub fn upcoming_json(st: &AppState) -> String {
-    let upcoming = {
+    use chrono::Local;
+    let now = chrono::Utc::now();
+    let (reminders, timed) = {
         let conn = crate::state::lock(&st.db);
-        let from = tasks_core::time::iso(chrono::Utc::now() + chrono::Duration::seconds(5));
-        tasks_core::ops::upcoming_reminders(&conn, &from).unwrap_or_default()
+        let from = tasks_core::time::iso(now + chrono::Duration::seconds(5));
+        let today = Local::now().date_naive().to_string();
+        (
+            tasks_core::ops::upcoming_reminders(&conn, &from).unwrap_or_default(),
+            tasks_core::ops::upcoming_timed(&conn, &today).unwrap_or_default(),
+        )
     };
-    let list: Vec<serde_json::Value> = upcoming
+    let from_ms = now.timestamp_millis() + 5_000;
+    let mut list: Vec<(i64, serde_json::Value)> = reminders
         .into_iter()
         .filter_map(|t| {
             let at = tasks_core::time::instant_ms(t.remind_at.as_deref()?)?;
-            Some(serde_json::json!({ "id": t.id, "title": tasks_core::plain_title(&t.title), "at": at, "remindAt": t.remind_at, "duration": duration_text(t.duration_minutes).unwrap_or_default() }))
+            Some((at, serde_json::json!({ "kind": "reminder", "id": t.id, "title": tasks_core::plain_title(&t.title), "at": at, "remindAt": t.remind_at, "duration": duration_text(t.duration_minutes).unwrap_or_default() })))
         })
-        .take(MAX_SCHEDULED)
         .collect();
+    list.extend(timed.into_iter().filter_map(|t| {
+        let (at, end) = timed_span(&t)?;
+        let minutes = (end - at) / 60_000;
+        (at >= from_ms).then(|| {
+            (at, serde_json::json!({ "kind": "start", "id": t.id, "title": tasks_core::plain_title(&t.title), "at": at, "remindAt": "", "duration": duration_text(Some(minutes)).unwrap_or_default(), "minutes": minutes }))
+        })
+    }));
+    list.sort_by_key(|(at, _)| *at);
+    let list: Vec<serde_json::Value> = list.into_iter().map(|(_, v)| v).take(MAX_SCHEDULED).collect();
     serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
 }
 

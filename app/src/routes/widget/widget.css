@@ -172,3 +172,104 @@ html.widget-transparent body {
 .widget-pin-swatch-none {
   background: linear-gradient(135deg, #ffffff 50%, oklch(21.5% 0.018 245) 50%);
 }
+
+/* ── The focus timer (routes/widget/timer) ────────────────────────────────── */
+.widget-timer {
+  position: relative;
+  display: flex;
+  height: 100vh;
+  background-color: var(--bg-card);
+  border: var(--rule-hair) solid var(--clr-border-light);
+  overflow: hidden;
+}
+
+.widget-timer-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-xs);
+  overflow-y: auto;
+  padding: var(--space-sm) 2rem var(--space-sm) var(--space-sm);
+  cursor: grab;
+  user-select: none;
+}
+
+/* The card is the handle: only links take the press. */
+.widget-timer-body * {
+  pointer-events: none;
+}
+.widget-timer-body a {
+  pointer-events: auto;
+}
+
+.widget-timer-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.widget-timer-tag {
+  flex-shrink: 0;
+  width: 2.5rem;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.widget-timer-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-md);
+  color: var(--text-primary);
+}
+
+.widget-timer-clock {
+  flex-shrink: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.widget-timer-now .widget-timer-clock {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.widget-timer-next .widget-timer-title {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.widget-timer-empty {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.widget-timer-bar {
+  height: 3px;
+  margin-left: calc(2.5rem + var(--space-sm));
+  border-radius: var(--radius-pill);
+  background-color: var(--clr-border);
+  overflow: hidden;
+}
+.widget-timer-bar > span {
+  display: block;
+  height: 100%;
+  background-color: var(--color-brand);
+  transition: width 1s linear;
+}
+
+.widget-timer-close {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+}

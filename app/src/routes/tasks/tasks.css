@@ -1386,6 +1386,13 @@ html.sort-active * {
   color: var(--color-info);
 }
 
+/* Not its own: lent by its task's start, or taken from its first timed subtask (subtaskTimes.ts). */
+.task-due.task-due-lent {
+  color: var(--color-info);
+  font-style: italic;
+  opacity: 0.75;
+}
+
 .task-meta-icon {
   display: inline-flex;
   align-items: center;
@@ -1872,6 +1879,23 @@ button.task-modal-crumb:hover {
   white-space: nowrap;
 }
 
+/* A subtask's date and time: its own, or (faded, italic) the one lent from its task's start. */
+.task-modal-sub-due {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.task-modal-sub-due-lent {
+  color: var(--color-info);
+  font-style: italic;
+  opacity: 0.75;
+}
+.task-modal-sub-due-overdue:not(.task-modal-sub-due-lent) {
+  color: var(--color-danger);
+}
+
 .task-modal-sub-title:hover {
   color: var(--color-brand);
 }
@@ -1894,9 +1918,17 @@ button.task-modal-crumb:hover {
 
 .task-modal-sub-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2xs);
   margin-top: var(--space-2xs);
+}
+
+/* The new subtask's date, duration, reminder…: left, the buttons right. */
+.task-modal-sub-chips {
+  flex: 1;
+  min-width: 0;
 }
 
 .task-modal-added {
@@ -2645,6 +2677,13 @@ button.tcal-day:hover {
   color: var(--text-muted);
 }
 
+/* A faded time: lent by its task's start, or taken from its first timed subtask. */
+.tcal-chip .tcal-chip-time.tcal-chip-time-lent {
+  color: var(--color-info);
+  font-style: italic;
+  opacity: 0.75;
+}
+
 .tcal-chip-dragging {
   opacity: 0.4;
 }
@@ -3215,6 +3254,7 @@ button.tcal-day:hover {
 
 .ttable-row td.task-due-overdue { color: var(--color-danger); }
 .ttable-row td.task-due-today { color: var(--color-success); }
+.ttable-row td.ttable-due-lent { color: var(--color-info); font-style: italic; opacity: 0.75; }
 .ttable-pri[data-priority="1"] { color: var(--color-danger); font-weight: 600; }
 .ttable-pri[data-priority="2"] { color: var(--color-warning); font-weight: 600; }
 .ttable-pri[data-priority="3"] { color: var(--color-info); font-weight: 600; }

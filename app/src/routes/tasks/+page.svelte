@@ -47,6 +47,7 @@
 		PROJECT_COLORS, byDue, byPosition, durationTotals, loadLayouts, parentFinder, placeName, projectColor, saveLayouts, shownWhenDue, subtaskMinutes, taskRoots,
 		type TaskLayout, type TaskSettings, type TaskView,
 	} from '$lib/components/tasks/shared';
+	import { passiveDue } from '$lib/components/tasks/subtaskTimes';
 	import type { PinTarget } from '$lib/components/tasks/pins';
 	import { setTaskbarCount } from '$shell/taskbar';
 	import { isDesktop, pinToDesktop } from '$shell/widgets';
@@ -200,6 +201,11 @@
 	});
 	const subtasksOf = (id: string) => subtaskMap.get(id) ?? [];
 	let parentOf = $derived(parentFinder(tasks));
+	/** The faded date and time a task shows when it hasn't its own (subtaskTimes.ts). */
+	function passiveOf(task: Task) {
+		const parent = parentOf(task);
+		return passiveDue(task, parent, subtasksOf(parent?.id ?? task.id));
+	}
 
 	let open = $derived(tasks.filter((t) => !t.completed_at));
 	let topLevel = $derived(open.filter((t) => t.parent_id === null));
@@ -511,15 +517,32 @@
 	});
 
 	/** What the calendar shows: every dated task in Upcoming, the view's own tasks elsewhere. */
-	let calendarTasks = $derived(
-		view === 'upcoming' ? dated
-			: view === 'filter' ? filterTasks.filter((t) => t.due_date)
-			: topLevel.filter((t) => t.due_date && (view === 'inbox' ? t.project_id === null : t.project_id === projectId)),
-	);
+	/** On the calendar: its own date, or a faded one (a task's from its first timed subtask, a subtask's from its task's start). */
+	const onCalendar = (t: Task) => !!t.due_date || (!t.completed_at && !!passiveOf(t));
+	/** The list's tasks, and the subtasks their start times lend times to, each once. */
+	function withLentSubtasks(list: Task[]): Task[] {
+		const ids = new Set(list.map((t) => t.id));
+		const out = [...list];
+		for (const t of list) {
+			if (t.parent_id !== null) continue;
+			for (const s of subtasksOf(t.id)) {
+				if (!ids.has(s.id) && !s.due_date && passiveOf(s)) {
+					ids.add(s.id);
+					out.push(s);
+				}
+			}
+		}
+		return out;
+	}
+	let calendarTasks = $derived(withLentSubtasks(
+		view === 'upcoming' ? [...dated, ...topLevel.filter((t) => !t.due_date && onCalendar(t))]
+			: view === 'filter' ? filterTasks.filter(onCalendar)
+			: topLevel.filter((t) => onCalendar(t) && (view === 'inbox' ? t.project_id === null : t.project_id === projectId)),
+	));
 	let calendarUndated = $derived(
 		view === 'upcoming' ? null
-			: view === 'filter' ? filterTasks.filter((t) => !t.due_date)
-			: topLevel.filter((t) => !t.due_date && (view === 'inbox' ? t.project_id === null : t.project_id === projectId)),
+			: view === 'filter' ? filterTasks.filter((t) => !onCalendar(t))
+			: topLevel.filter((t) => !onCalendar(t) && (view === 'inbox' ? t.project_id === null : t.project_id === projectId)),
 	);
 	/** Where a task added from the calendar goes. */
 	let calendarDefaults = $derived<AddDefaults>(view === 'project' && projectId ? { project_id: projectId } : view === 'filter' ? filterBase : {});
@@ -2291,6 +2314,7 @@
 				<TaskTable
 					groups={tableGroups}
 					subrows={tableSubrows}
+					{passiveOf}
 					placeOf={view === 'project' || view === 'inbox' ? null : placeOf}
 					{now}
 					ontoggle={toggleTask}
@@ -2311,6 +2335,7 @@
 				<TaskCalendar
 					tasks={calendarTasks}
 					undated={calendarUndated}
+					{passiveOf}
 					{today}
 					onopen={openTask}
 					ontoggle={toggleTask}

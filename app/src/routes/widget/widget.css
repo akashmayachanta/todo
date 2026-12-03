@@ -249,6 +249,21 @@ html.widget-transparent body {
   color: var(--text-secondary);
 }
 
+/* A running task's subtasks, each with its share of the time. */
+.widget-timer-sub .widget-timer-title,
+.widget-timer-sub .widget-timer-clock {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.widget-timer-sub[data-state='on'] .widget-timer-title,
+.widget-timer-sub[data-state='on'] .widget-timer-clock {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.widget-timer-sub[data-state='over'] .widget-timer-clock {
+  color: var(--text-muted);
+}
+
 .widget-timer-empty {
   font-size: var(--text-sm);
   color: var(--text-muted);

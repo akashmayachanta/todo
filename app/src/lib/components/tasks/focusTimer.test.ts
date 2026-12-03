@@ -94,3 +94,4 @@ test('clockText', () => {
 	assert.equal(clockText(3_723_000), '1:02:03');
 	assert.equal(clockText(-5), '0:00');
 });
+

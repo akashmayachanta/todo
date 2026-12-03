@@ -11,6 +11,7 @@
 	import TaskGrip from './TaskGrip.svelte';
 	import TaskRow from './TaskRow.svelte';
 	import { subtaskMinutes } from './shared';
+	import { passiveDue } from './subtaskTimes';
 	import { collapsedSubtasks, toggleSubtasks } from './collapsed';
 
 	/**
@@ -20,17 +21,19 @@
 	 * `showDoneSubtasks`). A click opens it; Alt+click (or Edit in its "⋯" menu) edits it in place,
 	 * where the page's `editor` takes the row's place. With `sort`, its grip moves it, or by touch, holding it. `compact`
 	 * is for a pinned window: no edit or delete, and without them it can leave out `ondelete`.
-	 * `parent` names a subtask's task where the subtask isn't listed under it.
+	 * `parent` names a subtask's task where the subtask isn't listed under it; `owner` is the task it's listed under.
 	 * `subtaskFilter` narrows the subtasks listed under it (Today).
 	 */
 	let {
-		task, parent = null, subtasksOf, nested = false, subtaskFilter = null, showDoneSubtasks = false, showNote = true, place = null, fields = null, now,
+		task, parent = null, owner = null, subtasksOf, nested = false, subtaskFilter = null, showDoneSubtasks = false, showNote = true, place = null, fields = null, now,
 		editingId = null, editor, sort = null, compact = false, ontoggle, onopen, onedit, onmove = null, onduplicate = null, onpin = null, ondelete,
 		selectedIds = null, onselect = null, ondragstart = null, ondragend = null,
 	}: {
 		task: Task;
 		/** The task this subtask belongs to, when the list doesn't already show it. */
 		parent?: Task | null;
+		/** The task a nested subtask is listed under (passed down by its row). */
+		owner?: Task | null;
 		/** Every subtask of a task, done ones too. */
 		subtasksOf: (id: string) => Task[];
 		nested?: boolean;
@@ -71,7 +74,13 @@
 	let subtasks = $derived(task.parent_id === null ? subtasksOf(task.id) : []);
 	let openSubtasks = $derived(subtasks.filter((s) => !s.completed_at));
 	const shows = (f: TaskRowField) => !fields || fields.has(f);
-	let due = $derived(shows('due') ? describeDue(task, now) : null);
+	/** A date and time it shows, faded, when it hasn't its own: lent by its task's start, or its first timed subtask's. */
+	let passive = $derived.by(() => {
+		const of = parent ?? owner;
+		if (task.parent_id !== null) return of ? passiveDue(task, of, subtasksOf(of.id)) : null;
+		return passiveDue(task, null, subtasks);
+	});
+	let due = $derived(shows('due') ? describeDue(passive ?? task, now) : null);
 	let done = $derived(!!task.completed_at);
 	let name = $derived(plainText(task.title));
 	let parentName = $derived(parent ? plainText(parent.title) : '');
@@ -79,7 +88,7 @@
 	let note = $derived(noteShown ? task.description?.split('\n').find((l) => l.trim()) ?? '' : '');
 	/** Its duration (what's left of its subtasks' when they have them); left out when the due time already shows it as a range. */
 	let rolledUp = $derived(subtaskMinutes(subtasks) !== null);
-	let duration = $derived(shows('duration') && task.duration_minutes && !(due && task.due_time) ? task.duration_minutes : null);
+	let duration = $derived(shows('duration') && task.duration_minutes && !(due && (task.due_time || passive?.from === 'parent')) ? task.duration_minutes : null);
 	let repeat = $derived(shows('repeat') ? task.recurrence : null);
 	let reminder = $derived(shows('reminder') ? task.remind_at : null);
 	let subtaskCount = $derived(shows('subtasks') && subtasks.length > 0);
@@ -167,7 +176,9 @@
 				{#if due || reminder || repeat || duration || subtaskCount || task.location || place}
 					<span class="task-meta">
 						{#if due}
-							<span class="task-due" class:task-due-overdue={due.overdue && !done} class:task-due-today={due.today && !due.overdue} class:task-due-tomorrow={due.tomorrow && !done} class:task-due-week={due.thisWeek && !done} class:task-due-progress={due.inProgress && !done}>
+							<span class="task-due" class:task-due-lent={!!passive}
+								title={passive ? (passive.from === 'parent' ? "From its task's start time and the sub-tasks before it" : 'From its first timed sub-task') : undefined}
+								class:task-due-overdue={due.overdue && !done && !passive} class:task-due-today={due.today && !due.overdue} class:task-due-tomorrow={due.tomorrow && !done} class:task-due-week={due.thisWeek && !done} class:task-due-progress={due.inProgress && !done}>
 								<svg aria-hidden="true" class="task-meta-svg" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
 								{due.label}
 							</span>
@@ -237,7 +248,7 @@
 	{#if nested && shownSubtasks.length && !collapsed}
 		<div class="task-subtasks">
 			{#each shownSubtasks as sub (sub.id)}
-				<TaskRow task={sub} {subtasksOf} {showNote} {fields} {now} {editingId} {editor} {sort} {compact} {ontoggle} {onopen} {onedit} {onmove} {onduplicate} {onpin} {ondelete} {selectedIds} {onselect} />
+				<TaskRow task={sub} owner={task} {subtasksOf} {showNote} {fields} {now} {editingId} {editor} {sort} {compact} {ontoggle} {onopen} {onedit} {onmove} {onduplicate} {onpin} {ondelete} {selectedIds} {onselect} />
 			{/each}
 		</div>
 	{/if}

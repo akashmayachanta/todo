@@ -10,13 +10,14 @@
 	import { toast } from '$lib/stores/toast';
 	import { linkParts, plainText } from '$lib/links';
 	import type { SortApi } from '$lib/sortable';
-	import { firstOccurrence, formatDuration, nextDayFor, normalizeRecurrence, parseQuickAdd, pastedLines, type QuickAdd } from '$lib/taskParse';
+	import { describeDue, firstOccurrence, formatDuration, nextDayFor, normalizeRecurrence, parseQuickAdd, pastedLines, type QuickAdd } from '$lib/taskParse';
 	import LinkedText from './LinkedText.svelte';
 	import SmartTaskInput from './SmartTaskInput.svelte';
 	import SmartTips from './SmartTips.svelte';
 	import TaskGrip from './TaskGrip.svelte';
 	import TaskInlineEdit from './TaskInlineEdit.svelte';
-	import { dueAtOf, patchChips, settlePatch, smartEdit } from './smartEdit';
+	import { defaultReminder, dueAtOf, patchChips, settlePatch, smartEdit } from './smartEdit';
+	import { subtaskTimes } from './subtaskTimes';
 	import { PRIORITY_OPTIONS, SUBTASK_MAX, projectColor, subtaskLimit, subtaskMinutes } from './shared';
 
 	/**
@@ -83,8 +84,10 @@
 	});
 
 	// Stepping to another task closes its subtask line and the parent's list.
+	// By its id, so a reload of the same task (as adding a subtask makes) leaves the line open.
+	let taskId = $derived(task.id);
 	$effect.pre(() => {
-		void task.id;
+		void taskId;
 		addingSubtask = false;
 		newSubtask = '';
 		familyOpen = false;
@@ -119,6 +122,15 @@
 
 	function save(patch: TaskPatch) {
 		return onpatch(task, settlePatch(task, patch));
+	}
+
+	/** Times its subtasks take from its start time, by id; shown faded, not saved. A subtask's own date wins. */
+	let lentTimes = $derived(new Map(subtaskTimes(task, subtasks).map((t) => [t.task.id, t])));
+	/** A subtask's date and time: its own, else the one lent from this task's start. */
+	function subDue(sub: Task): { label: string; overdue: boolean; lent: boolean } | null {
+		const lent = lentTimes.get(sub.id);
+		const due = describeDue(lent ? { due_date: lent.due_date, due_time: lent.due_time, duration_minutes: sub.duration_minutes } : sub);
+		return due ? { label: due.label, overdue: due.overdue && !sub.completed_at, lent: !!lent } : null;
 	}
 
 	// ── Duration ─────────────────────────────────────────────────────────────
@@ -286,6 +298,10 @@
 	const parseSubtask = (line: string) => parseQuickAdd(line, [], [], new Date(), null, task.due_date);
 	let subParsed = $derived(parseSubtask(newSubtask));
 	let subLimit = $derived(subtaskLimit(subParsed.title));
+	/** The reminder the new subtask will have: the one named, or tasks-core's default for a dated one. */
+	/** The new subtask's date, as editing one shows it: "Tomorrow 5:00 pm – 5:30 pm". */
+	let newSubDue = $derived(describeDue({ due_date: subParsed.due_date, due_time: subParsed.due_date ? subParsed.due_time : null, duration_minutes: subParsed.duration_minutes }));
+	let subReminder = $derived(subParsed.remind_at ?? defaultReminder(subParsed.due_date, subParsed.due_date ? subParsed.due_time : null));
 	let subtasksDone = $derived(subtasks.filter((s) => s.completed_at).length);
 	let listedSubtasks = $derived(showDoneSubtasks ? subtasks : subtasks.filter((s) => !s.completed_at));
 
@@ -313,6 +329,10 @@
 		if (!subParsed.title || subLimit.over) return;
 		await createSubtask(subParsed);
 		newSubtask = '';
+		// The line stays open for the next one.
+		addingSubtask = true;
+		await tick();
+		subField?.focus();
 	}
 
 	/** Several lines pasted into the sub-task line become one sub-task each, in order; a line too long is left out. */
@@ -580,6 +600,7 @@
 							{#if editingSubId === sub.id}
 								<TaskInlineEdit task={sub} {projects} {sections} {onpatch} ondone={() => (editingSubId = null)} />
 							{:else}
+							{@const due = subDue(sub)}
 							<div class="task-modal-sub" class:task-row-done={!!sub.completed_at} data-sort-id={sort ? sub.id : undefined} data-sort-kind={sort ? 'sub' : undefined}>
 								{#if sort}<TaskGrip id={sub.id} kind="sub" name={subName} {sort} />{/if}
 								<button
@@ -607,6 +628,8 @@
 									<button type="button" class="task-open" aria-label="Open {subName}"></button>
 									<LinkedText text={sub.title} />
 								</div>
+								{#if due}<span class="task-modal-sub-due" class:task-modal-sub-due-lent={due.lent} class:task-modal-sub-due-overdue={due.overdue}
+									title={due.lent ? "From the task's start time and the sub-tasks before it. Give the sub-task a date to set its own." : undefined}>{due.label}</span>{/if}
 								{#if sub.duration_minutes}<span class="task-modal-sub-time">{formatDuration(sub.duration_minutes)}</span>{/if}
 								<DropdownMenu
 									class="task-actions"
@@ -638,6 +661,33 @@
 									onpaste={pasteSubtasks}
 								/>
 								<div class="task-modal-sub-actions">
+									<!-- What Enter will add, with the same chips as editing a sub-task (TaskInlineEdit). -->
+									<div class="task-inline-chips task-modal-sub-chips">
+										{#if newSubDue}
+											<span class="task-chip" data-kind="date">
+												<svg aria-hidden="true" class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+												{newSubDue.label}
+											</span>
+										{/if}
+										{#if subReminder}
+											<span class="task-chip" data-kind="reminder" title="Reminder {new Date(subReminder).toLocaleString()}">
+												<svg aria-hidden="true" class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l2.5 2.5M5 3L2 6m20 0l-3-3M12 21a8 8 0 100-16 8 8 0 000 16z" /></svg>
+												{formatInstant(subReminder)}
+											</span>
+										{/if}
+										{#if subParsed.duration_minutes}
+											<span class="task-chip" data-kind="duration">for {formatDuration(subParsed.duration_minutes)}</span>
+										{/if}
+										{#if subParsed.recurrence}
+											<span class="task-chip" data-kind="recurrence">↻ {subParsed.recurrence}</span>
+										{/if}
+										{#if subParsed.priority && subParsed.priority < 4}
+											<span class="task-chip" data-kind="priority" data-priority={subParsed.priority}>
+												<svg aria-hidden="true" class="w-3 h-3" fill="currentColor" viewBox="0 0 24 24"><path d="M5 3a1 1 0 011 1v.5h12.38a1 1 0 01.8 1.6L16.5 9.5l2.68 3.4a1 1 0 01-.8 1.6H6V21a1 1 0 11-2 0V4a1 1 0 011-1z" /></svg>
+												P{subParsed.priority}
+											</span>
+										{/if}
+									</div>
 									{#if subLimit.shown}
 										<span class="task-char-count task-modal-sub-count" class:task-char-count-over={subLimit.over}>{subLimit.count}/{SUBTASK_MAX}</span>
 									{/if}

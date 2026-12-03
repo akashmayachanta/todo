@@ -4,6 +4,7 @@
 	import type { Task } from '$lib/api';
 	import LinkedText from '$lib/components/tasks/LinkedText.svelte';
 	import { NEXT_COUNT_KEY, clockText, focusState, loadNextCount, type Current, type Slot } from '$lib/components/tasks/focusTimer';
+	import { subtaskTimes, type SubtaskTime } from '$lib/components/tasks/subtaskTimes';
 	import { plainText } from '$lib/links';
 	import { toast } from '$lib/stores/toast';
 	import { dayLabel, ymd } from '$lib/taskParse';
@@ -28,6 +29,15 @@
 	function progress(c: Current): number {
 		if (c.phase !== 'running' || c.slot.end === null) return 0;
 		return Math.min(1, Math.max(0, (now.getTime() - c.slot.start) / (c.slot.end - c.slot.start)));
+	}
+
+	/** "12:05 left" for the one on now, its start ("11:30") for later ones, "over" for one past its time. */
+	function subClock(s: SubtaskTime): string {
+		const t = now.getTime();
+		if (s.end <= t) return 'over';
+		if (s.start <= t) return `${clockText(s.end - t)} left`;
+		const d = new Date(s.start);
+		return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 	}
 
 	async function load() {
@@ -84,6 +94,14 @@
 					aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress(c) * 100)}>
 					<span style:width="{progress(c) * 100}%"></span>
 				</div>
+				{#each subtaskTimes(c.slot.task, tasks.filter((t) => t.parent_id === c.slot.task.id)).filter((s) => s.end > s.start) as s (s.task.id)}
+					{@const state = s.end <= now.getTime() ? 'over' : s.start <= now.getTime() ? 'on' : 'later'}
+					<div class="widget-timer-row widget-timer-sub" data-state={state}>
+						<span class="widget-timer-tag"></span>
+						<span class="widget-timer-title" title={plainText(s.task.title)}><LinkedText text={s.task.title} /></span>
+						<span class="widget-timer-clock">{subClock(s)}</span>
+					</div>
+				{/each}
 			{/if}
 		{:else}
 			<div class="widget-timer-row">

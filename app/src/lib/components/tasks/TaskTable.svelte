@@ -24,6 +24,7 @@
 	import { describeDue, formatDuration } from '$lib/taskParse';
 	import LinkedText from './LinkedText.svelte';
 	import PlaceMark from './PlaceMark.svelte';
+	import type { PassiveDue } from './subtaskTimes';
 
 	/**
 	 * The Table layout: one row a task, with its due date, priority, duration and (where the
@@ -31,12 +32,14 @@
 	 * completed tasks follow its open ones. A click opens a task, its check completes or
 	 * reopens it.
 	 */
-	let { groups, subrows, placeOf = null, now, ontoggle, onopen, adder, empty = '' }: {
+	let { groups, subrows, placeOf = null, passiveOf = null, now, ontoggle, onopen, adder, empty = '' }: {
 		groups: TableGroup[];
 		/** The subtasks listed under a task (none when subtasks are hidden). */
 		subrows: (task: Task) => Task[];
 		/** Where a task lives; null leaves the Project column out. */
 		placeOf?: ((task: Task) => { name: string; color: string | null }) | null;
+		/** The date and time a task shows, faded, when it hasn't its own (subtaskTimes.ts). */
+		passiveOf?: ((task: Task) => PassiveDue | null) | null;
 		now: Date;
 		ontoggle: (task: Task) => void;
 		onopen: (task: Task) => void;
@@ -54,7 +57,8 @@
 {#snippet line(task: Task, sub: boolean)}
 	{@const done = !!task.completed_at}
 	{@const name = plainText(task.title)}
-	{@const due = describeDue(task, now)}
+	{@const passive = passiveOf?.(task) ?? null}
+	{@const due = describeDue(passive ?? task, now)}
 	{@const place = placeOf && !sub ? placeOf(task) : null}
 	<tr class="ttable-row" class:ttable-row-done={done} class:ttable-row-sub={sub}>
 		<td class="ttable-title">
@@ -79,7 +83,7 @@
 				</div>
 			</div>
 		</td>
-		<td class="ttable-due" class:task-due-overdue={due?.overdue && !done} class:task-due-today={due?.today && !due?.overdue && !done}>{due?.label ?? ''}</td>
+		<td class="ttable-due" class:ttable-due-lent={!!passive} class:task-due-overdue={due?.overdue && !done && !passive} class:task-due-today={due?.today && !due?.overdue && !done}>{due?.label ?? ''}</td>
 		<td class="ttable-pri" data-priority={task.priority}>{PRIORITY[task.priority]}</td>
 		<td class="ttable-num">{task.duration_minutes ? formatDuration(task.duration_minutes) : ''}</td>
 		{#if placeOf}

@@ -4,6 +4,7 @@
 	import { plainText } from '$lib/links';
 	import { addDays, daysBetween, fromYmd, timeRange, ymd } from '$lib/taskParse';
 	import { byDue } from './shared';
+	import type { PassiveDue } from './subtaskTimes';
 	import { daysIntoWeek } from '$lib/datePrefs.svelte';
 
 	/**
@@ -11,12 +12,15 @@
 	 * add a task on it, and its number opens it in the day view; dragging a task onto a day
 	 * moves it there. With `undated`, a "No date" tray under the calendar holds the rest:
 	 * drag one onto a day to schedule it, or a day's task onto the tray to clear its date.
+	 * A task without a time (or date) shows its faded one from `passiveOf` (subtaskTimes.ts).
 	 */
-	let { tasks, undated = null, today, onopen, ontoggle, onmove, onaddat }: {
-		/** Tasks with a due date. */
+	let { tasks, undated = null, passiveOf = null, today, onopen, ontoggle, onmove, onaddat }: {
+		/** Tasks with a due date, or a faded one from `passiveOf`. */
 		tasks: Task[];
 		/** Tasks without one, or null for no tray. */
 		undated?: Task[] | null;
+		/** The date and time a task shows, faded, when it hasn't its own. */
+		passiveOf?: ((task: Task) => PassiveDue | null) | null;
 		today: string;
 		onopen: (task: Task) => void;
 		ontoggle: (task: Task) => void;
@@ -120,15 +124,24 @@
 
 	const longDate = (date: string) => fromYmd(date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 
+	/** Faded dates and times, by task id. */
+	let passive = $derived(new Map(tasks.map((t) => [t.id, passiveOf?.(t) ?? null] as const)));
+	/** Where it sits and sorts: its own date and time, or the faded ones. */
+	function placed(t: Task): Task {
+		const p = passive.get(t.id);
+		return p ? { ...t, due_date: t.due_date ?? p.due_date, due_time: p.due_time } : t;
+	}
+
 	let byDate = $derived.by(() => {
 		const map = new Map<string, Task[]>();
 		for (const t of tasks) {
-			if (!t.due_date) continue;
-			const list = map.get(t.due_date) ?? [];
+			const date = placed(t).due_date;
+			if (!date) continue;
+			const list = map.get(date) ?? [];
 			list.push(t);
-			map.set(t.due_date, list);
+			map.set(date, list);
 		}
-		for (const list of map.values()) list.sort(byDue);
+		for (const list of map.values()) list.sort((a, b) => byDue(placed(a), placed(b)));
 		return map;
 	});
 
@@ -164,6 +177,7 @@
 </script>
 
 {#snippet chip(task: Task, past: boolean, days: number)}
+	{@const lent = passive.get(task.id)}
 	<div
 		class="tcal-chip"
 		class:tcal-chip-overdue={past}
@@ -186,8 +200,9 @@
 			<svg aria-hidden="true" class="task-check-tick" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" /></svg>
 		</button>
 		<button type="button" class="tcal-chip-title" onclick={() => onopen(task)} title={plainText(task.title)}>
-			{#if task.due_time}<span class="tcal-chip-time">{timeRange(task.due_time, task.duration_minutes)}</span>{/if}
-			{plainText(task.title)}{#if task.recurrence}<span class="tcal-chip-icon" aria-label="Repeats"> ↻</span>{/if}
+			{#if task.due_time}<span class="tcal-chip-time">{timeRange(task.due_time, task.duration_minutes)}</span>
+			{:else if lent}<span class="tcal-chip-time tcal-chip-time-lent" title={lent.from === 'parent' ? "From its task's start time and the sub-tasks before it" : 'From its first timed sub-task'}>{timeRange(lent.due_time, lent.duration_minutes)}</span>{/if}
+			{#if task.parent_id}<span class="tcal-chip-icon" aria-label="Sub-task">↳ </span>{/if}{plainText(task.title)}{#if task.recurrence}<span class="tcal-chip-icon" aria-label="Repeats"> ↻</span>{/if}
 		</button>
 	</div>
 {/snippet}

@@ -302,11 +302,11 @@ private fun BroadcastReceiver.completeTimed(c: Context, id: String) {
 
 /**
  * A timed task running (one with a due time and a duration), shown like a delivery's
- * ETA: an ongoing notification with a progress bar from its start to its end and a
- * live countdown. The start alarm (scheduled with the reminders) posts it; a tick
- * alarm moves the bar about once a minute while the phone is awake. The tick doesn't
- * wake the phone, so it costs nothing asleep; the countdown runs on its own. At the
- * end it says the time is up.
+ * ETA: an ongoing notification with a progress bar from its start to its end (a Live
+ * Update on Android 16+). The start alarm (scheduled with the reminders) posts it; a
+ * tick alarm moves the bar and the minutes left by each 1% (at most a minute apart)
+ * while the phone is awake. The tick doesn't wake the phone, so it costs nothing asleep. At the end it
+ * says the time is up.
  */
 object TaskProgress {
   const val CHANNEL = "task-progress"
@@ -316,7 +316,12 @@ object TaskProgress {
   const val ACTION_DISMISS = "dev.tasks.app.PROGRESS_DISMISS"
   const val EXTRA_START = "dev.tasks.app.start"
   const val EXTRA_END = "dev.tasks.app.end"
-  private const val TICK_MS = 60_000L
+  /**
+   * One tick per 1% of the task, so the bar and its percentage climb smoothly: every
+   * 6 s for a 10-minute task. Never under 5 s (Android holds back alarms set sooner)
+   * and never over a minute, so "12m left" stays right on long tasks.
+   */
+  private fun tickMs(total: Long): Long = (total / 100).coerceIn(5_000L, 60_000L)
 
   /** Apart from the task's reminder, which uses Reminders.code(id). */
   fun code(id: String): Int = Reminders.code("$id:progress")
@@ -360,37 +365,83 @@ object TaskProgress {
       .putExtra(Reminders.EXTRA_TASK, id)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val tap = PendingIntent.getActivity(c, code, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    val n = NotificationCompat.Builder(c, CHANNEL)
-      .setSmallIcon(R.drawable.ic_stat_reminder)
-      .setColor(0xFF14532D.toInt())
-      .setContentTitle(title.ifEmpty { "Task" })
-      .setContentIntent(tap)
-      .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-      .setOnlyAlertOnce(true)
-      .setWhen(end)
-      .setShowWhen(true)
-      .addAction(0, "Complete", button(c, ACTION_COMPLETE, id))
-    if (done) {
-      n.setContentText("Time's up · ${minutesText(total)}")
-        .setProgress(100, 100, false)
-        .setOngoing(false)
-        .setAutoCancel(true)
-    } else {
-      val elapsed = (now - start).coerceIn(0, total)
-      n.setContentText("${minutesText(end - now)} left · ends ${clock(c, end)}")
-        .setSubText("${elapsed * 100 / total}%")
-        .setProgress(1000, (elapsed * 1000 / total).toInt(), false)
-        .setOngoing(true)
-        .setUsesChronometer(true)
-        .setChronometerCountDown(true)
-        .addAction(0, "Dismiss", button(c, ACTION_DISMISS, id))
-    }
+    val elapsed = (now - start).coerceIn(0, total)
+    val permille = if (done) 1000 else (elapsed * 1000 / total).toInt()
+    // No clock and no running timer: the bar and "12m left" say it, updated each tick.
+    val text = if (done) "Time's up · ${minutesText(total)}"
+      else "${minutesText(end - now)} left · ${permille / 10}% · ends ${clock(c, end)}"
+    val n = if (Build.VERSION.SDK_INT >= 36) liveUpdate(c, id, title, text, permille, done, tap)
+      else legacy(c, id, title, text, permille, done, tap)
     try {
-      NotificationManagerCompat.from(c).notify(code, n.build())
+      NotificationManagerCompat.from(c).notify(code, n)
     } catch (_: SecurityException) {
       return // Notifications are off for the app.
     }
-    if (!done) armTick(c, id, title, start, end, minOf(now + TICK_MS, end))
+    if (!done) armTick(c, id, title, start, end, minOf(now + tickMs(total), end))
+  }
+
+  private const val GREEN = 0xFF14532D.toInt()
+
+  /**
+   * Android 16 and later: a Live Update. ProgressStyle's rounded bar fills green with
+   * the app's icon riding its tip, and asking to be promoted puts it at the top of the
+   * shade, on the lock screen and as a status-bar chip (the user can turn that off).
+   * A promoted notification must be ongoing, titled, not colorized and use no custom view.
+   */
+  @android.annotation.TargetApi(36)
+  private fun liveUpdate(
+    c: Context, id: String, title: String, text: String, permille: Int, done: Boolean, tap: PendingIntent,
+  ): android.app.Notification {
+    val icon = android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_stat_reminder)
+    val style = android.app.Notification.ProgressStyle()
+      // The part still to go shows as a faded green track.
+      .setStyledByProgress(true)
+      .setProgressSegments(listOf(android.app.Notification.ProgressStyle.Segment(1000).setColor(GREEN)))
+      .setProgressTrackerIcon(icon)
+      .setProgress(permille)
+    val b = android.app.Notification.Builder(c, CHANNEL)
+      .setSmallIcon(R.drawable.ic_stat_reminder)
+      .setColor(GREEN)
+      .setContentTitle(title.ifEmpty { "Task" })
+      .setContentText(text)
+      .setContentIntent(tap)
+      .setCategory(android.app.Notification.CATEGORY_PROGRESS)
+      .setOnlyAlertOnce(true)
+      .setShowWhen(false)
+      .setStyle(style)
+      .addAction(android.app.Notification.Action.Builder(icon, "✓  Complete", button(c, ACTION_COMPLETE, id)).build())
+    if (done) {
+      b.setOngoing(false).setAutoCancel(true)
+    } else {
+      b.setOngoing(true)
+        .addAction(android.app.Notification.Action.Builder(icon, "✕  Dismiss", button(c, ACTION_DISMISS, id)).build())
+        // Notification.EXTRA_REQUEST_PROMOTED_ONGOING, by name so it builds against any SDK 36.
+        .addExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
+    }
+    return b.build()
+  }
+
+  /** Android 15 and earlier: the classic bar. */
+  private fun legacy(
+    c: Context, id: String, title: String, text: String, permille: Int, done: Boolean, tap: PendingIntent,
+  ): android.app.Notification {
+    val n = NotificationCompat.Builder(c, CHANNEL)
+      .setSmallIcon(R.drawable.ic_stat_reminder)
+      .setColor(GREEN)
+      .setContentTitle(title.ifEmpty { "Task" })
+      .setContentText(text)
+      .setContentIntent(tap)
+      .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+      .setOnlyAlertOnce(true)
+      .setShowWhen(false)
+      .setProgress(1000, permille, false)
+      .addAction(0, "✓  Complete", button(c, ACTION_COMPLETE, id))
+    if (done) {
+      n.setOngoing(false).setAutoCancel(true)
+    } else {
+      n.setOngoing(true).addAction(0, "✕  Dismiss", button(c, ACTION_DISMISS, id))
+    }
+    return n.build()
   }
 
   /** A non-waking alarm: when the phone is asleep it fires as it next wakes. */

@@ -266,19 +266,37 @@
 		return taskRoots(todayTasks, parentOf).filter((t) => !inOverdue.has(t.id));
 	});
 	let dueSubtasks = $derived(shownWhenDue(today));
+	/**
+	 * What Upcoming lists: each task once, on the first day it or one of its subtasks is
+	 * due, with those subtasks under it (as in Today). With subtasks turned off, every
+	 * dated task on its own day.
+	 */
+	let upcomingRows = $derived.by(() => {
+		const at = new Map<string, { task: Task; date: string }>();
+		for (const t of dated.filter((t) => t.due_date! > today).sort(byDue)) {
+			const root = settings.showSubtasks ? parentOf(t) ?? t : t;
+			if (!at.has(root.id)) at.set(root.id, { task: root, date: t.due_date! });
+		}
+		return [...at.values()];
+	});
+	const upcomingWhere = (test: (date: string) => boolean) => upcomingRows.filter((r) => test(r.date)).map((r) => r.task);
+	/** The subtasks Upcoming lists under a task: those due after today, and undated ones of a task due after today. */
+	const upcomingSubtasks = (parent: Task, s: Task) => (s.due_date ? s.due_date > today : !!parent.due_date && parent.due_date > today);
+	/** The subtask filter of the view's nested rows: Today's and Upcoming's. */
+	let subtaskShown = $derived(view === 'today' ? dueSubtasks : view === 'upcoming' ? upcomingSubtasks : null);
 	let upcomingDays = $derived.by(() => {
 		const days: { date: string; tasks: Task[] }[] = [];
 		// Upcoming starts tomorrow: today's tasks are in Today.
 		for (let i = 1; i <= UPCOMING_DAYS; i++) {
 			const date = addDays(today, i);
-			const list = dated.filter((t) => t.due_date === date).sort(byDue);
+			const list = upcomingWhere((d) => d === date);
 			if (list.length) days.push({ date, tasks: list });
 		}
 		return days;
 	});
-	let later = $derived(dated.filter((t) => t.due_date! > lastUpcoming).sort(byDue));
+	let later = $derived(upcomingWhere((d) => d > lastUpcoming));
 
-	/** A filter's open tasks (subtasks too, flat, like Upcoming), the details its rows show, and what a task added there gets. */
+	/** A filter's open tasks (subtasks too, flat), the details its rows show, and what a task added there gets. */
 	let filterTest = $derived(filter ? compileFilter(filter.criteria, groupCtx) : null);
 	let filterTasks = $derived(filterTest ? open.filter(filterTest).sort(byDue) : []);
 	let filterFields = $derived(filter ? new Set(filter.fields) : null);
@@ -351,7 +369,7 @@
 		if (groupBy === 'date' || groupBy === 'none' || layout === 'calendar') return null;
 		const source = view === 'filter' ? filterTasks
 			: view === 'today' ? [...overdueRows, ...todayRows]
-			: view === 'upcoming' ? dated.filter((t) => t.due_date! > today)
+			: view === 'upcoming' ? upcomingRows.map((r) => r.task)
 			: null;
 		if (!source) return null;
 		return groupTasks(source, groupBy, groupCtx, { allPriorities: layout === 'board' })
@@ -435,7 +453,7 @@
 					key: `date:${date}`,
 					title: head.title,
 					sub: head.sub,
-					tasks: dated.filter((t) => t.due_date === date).sort(byDue),
+					tasks: upcomingWhere((d) => d === date),
 					done: [],
 					drop: { due_date: date },
 					add: { key: `date:${date}`, defaults: { due_date: date } },
@@ -474,8 +492,8 @@
 	/** The subtasks the table lists under a task, as the list would. */
 	function tableSubrows(t: Task): Task[] {
 		if (!settings.showSubtasks || t.parent_id !== null) return [];
-		if (!(view === 'inbox' || view === 'project' || view === 'today')) return [];
-		return subtasksOf(t.id).filter((s) => (settings.showCompleted || !s.completed_at) && (view !== 'today' || dueSubtasks(t, s)));
+		if (!(view === 'inbox' || view === 'project' || view === 'today' || view === 'upcoming')) return [];
+		return subtasksOf(t.id).filter((s) => (settings.showCompleted || !s.completed_at) && (!subtaskShown || subtaskShown(t, s)));
 	}
 
 	/* Phones: the board shows one column a page, swiped sideways, with a dot for each page. */
@@ -760,10 +778,10 @@
 
 	/** A task and the subtasks listed under it, in the views that nest them. */
 	function withSubtasks(list: Task[]): Task[] {
-		if (!((view === 'inbox' || view === 'project' || view === 'today') && settings.showSubtasks)) return list;
+		if (!((view === 'inbox' || view === 'project' || view === 'today' || view === 'upcoming') && settings.showSubtasks)) return list;
 		return list.flatMap((t) => [
 			t,
-			...subtasksOf(t.id).filter((s) => (settings.showCompleted || !s.completed_at) && (view !== 'today' || dueSubtasks(t, s))),
+			...subtasksOf(t.id).filter((s) => (settings.showCompleted || !s.completed_at) && (!subtaskShown || subtaskShown(t, s))),
 		]);
 	}
 
@@ -777,7 +795,7 @@
 		else if (view === 'filter') list = filterTasks;
 		else if (view === 'inbox') list = withSubtasks([...inboxTasks, ...doneTop]);
 		else if (view === 'today') list = withSubtasks([...overdueRows, ...todayRows]);
-		else if (view === 'upcoming') list = [...upcomingDays.flatMap((d) => d.tasks), ...later];
+		else if (view === 'upcoming') list = withSubtasks([...upcomingDays.flatMap((d) => d.tasks), ...later]);
 		else list = withSubtasks([
 			...unsectioned, ...doneIn(null),
 			...projectSections.flatMap((c) => [...inSection(c.id), ...doneIn(c.id)]),
@@ -1847,8 +1865,8 @@
 		parent={parentOf(task)}
 		sort={sorted === true ? sortApi : sorted || null}
 		{subtasksOf}
-		nested={(nested || (view === 'today' && !task.completed_at)) && settings.showSubtasks}
-		subtaskFilter={view === 'today' ? dueSubtasks : null}
+		nested={(nested || ((view === 'today' || view === 'upcoming') && !task.completed_at)) && settings.showSubtasks}
+		subtaskFilter={subtaskShown}
 		showDoneSubtasks={settings.showCompleted}
 		showNote={settings.showNotes}
 		{now}

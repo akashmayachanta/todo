@@ -55,10 +55,12 @@ for (const marker of REMOVED.blocks) {
 	// The marker comment and the <provider> after it.
 	manifest = manifest.replace(new RegExp(`\\n[ \\t]*<!-- ${marker} [^>]*-->\\s*<provider[\\s\\S]*?</provider>`, 'g'), '');
 }
-// Battery: background sync.
-const PERMISSION = 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS';
-if (!manifest.includes(`"${PERMISSION}"`)) {
-	manifest = manifest.replace(/(<manifest[^>]*>)/, `$1\n    <uses-permission android:name="${PERMISSION}" />`);
+// Battery: background sync. Promoted notifications: Android 16's Live Update for a
+// running task (TaskProgress in Reminders.kt).
+for (const permission of ['android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'android.permission.POST_PROMOTED_NOTIFICATIONS']) {
+	if (!manifest.includes(`"${permission}"`)) {
+		manifest = manifest.replace(/(<manifest[^>]*>)/, `$1\n    <uses-permission android:name="${permission}" />`);
+	}
 }
 const RECEIVERS = `
         <!-- tasks-native: reminders (scripts/android-native.mjs) -->

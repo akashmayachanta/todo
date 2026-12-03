@@ -234,12 +234,21 @@ async fn run(s: &AppState, caller: &McpUser, tool: &str, mut args: Map<String, V
             if !(1..=MAX_LIMIT).contains(&limit) {
                 return Err(ApiError::unprocessable(format!("limit: between 1 and {MAX_LIMIT}")));
             }
-            // One more than the page, to tell whether there are more. Core takes
-            // at most CORE_LIMIT for a search or the done tasks; the open list
-            // isn't limited in core, so it is cut here.
-            query.limit = Some((offset + limit + 1).min(CORE_LIMIT));
+            // Core takes at most CORE_LIMIT for a search or the done tasks, so a
+            // page past that can't be read; say so rather than answer an empty page.
+            let searched = query.q.as_deref().is_some_and(|q| !q.trim().is_empty());
+            let end = offset.saturating_add(limit);
+            if (searched || query.completed) && end >= CORE_LIMIT {
+                return Err(ApiError::unprocessable(format!(
+                    "offset: a search or the done tasks can be read only to the first {} results; narrow q or project_id instead",
+                    CORE_LIMIT - 1
+                )));
+            }
+            // One more than the page, to tell whether there are more. The open
+            // list isn't limited in core, so it is cut here.
+            query.limit = Some(end.saturating_add(1).min(CORE_LIMIT));
             let tasks = s.store.run(user, move |c| ops::list_tasks(c, &query)).await?;
-            let more = tasks.len() as i64 > offset + limit;
+            let more = tasks.len() as i64 > end;
             let page: Vec<_> = tasks.into_iter().skip(offset as usize).take(limit as usize).collect();
             Ok(json!({ "tasks": to_json(&page), "more": more }))
         }
@@ -369,7 +378,7 @@ fn list_tasks_def() -> Value {
             "completed": { "type": "boolean", "description": "The done tasks instead, newest first." },
             "q": { "type": "string", "description": "Search titles and descriptions for this text (open tasks soonest due first, or done ones with completed). Ignores project_id and inbox." },
             "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("At most this many; {DEFAULT_LIMIT} by default.") },
-            "offset": { "type": "integer", "minimum": 0, "description": "Skip this many first, to read the next page. 0 by default." },
+            "offset": { "type": "integer", "minimum": 0, "description": format!("Skip this many first, to read the next page. 0 by default. A search (q) or the done tasks go only to the first {} results.", CORE_LIMIT - 1) },
         } },
         "annotations": read_only(),
     })
@@ -398,6 +407,11 @@ fn create_task_def() -> Value {
 fn update_task_def() -> Value {
     let mut props = task_props(true);
     props.insert("id".into(), id_prop());
+    // core's update_task only moves a subtask between tasks (ops.rs).
+    props.insert(
+        "parent_id".into(),
+        json!({ "type": "string", "description": "Moves a subtask to another task (not itself a subtask). A task can't become a subtask this way, nor a subtask a task." }),
+    );
     json!({
         "name": "update_task",
         "title": "Change a task",
@@ -573,6 +587,29 @@ mod tests {
         assert_eq!(out["isError"], true);
         let out = rpc(&t, McpScope::ReadWrite, "tools/call", json!({ "name": "drop_tables" })).await;
         assert_eq!(out["error"]["code"], INVALID_PARAMS);
+    }
+
+    #[tokio::test]
+    async fn paging_stops_with_an_error_not_an_empty_page() {
+        let t = setup();
+        let read = McpScope::Read;
+        let out = tool(&t, read, "list_tasks", json!({ "completed": true, "offset": 999 })).await;
+        assert_eq!(out["isError"], true);
+        let out = tool(&t, read, "list_tasks", json!({ "q": "x", "offset": 950, "limit": 49 })).await;
+        assert_eq!(out["isError"], false);
+        // The open list isn't capped, and a huge offset doesn't overflow.
+        let out = tool(&t, read, "list_tasks", json!({ "offset": 5000 })).await;
+        assert_eq!((out["isError"].clone(), out["structuredContent"]["more"].clone()), (json!(false), json!(false)));
+        let out = tool(&t, read, "list_tasks", json!({ "offset": i64::MAX })).await;
+        assert_eq!(out["isError"], false);
+    }
+
+    #[tokio::test]
+    async fn update_task_offers_parent_id_only_as_a_move() {
+        let t = setup();
+        let list = rpc(&t, McpScope::ReadWrite, "tools/list", json!({})).await;
+        let update = list["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "update_task").unwrap();
+        assert_eq!(update["inputSchema"]["properties"]["parent_id"]["type"], "string");
     }
 
     #[test]

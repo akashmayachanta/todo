@@ -34,7 +34,7 @@ export const FILTER_GROUPS: { value: TaskGroupBy; label: string }[] = [
 	{ value: 'none',     label: 'None' },
 	{ value: 'priority', label: 'Priority' },
 	{ value: 'project',  label: 'Project' },
-	{ value: 'section', label: 'Project / section' },
+	{ value: 'section', label: 'Project / Section' },
 	{ value: 'due',      label: 'Due date' },
 ];
 
@@ -45,7 +45,7 @@ export const DATE_VIEW_GROUPS: { value: DateViewGroup; label: string }[] = [
 	{ value: 'date',     label: 'Date' },
 	{ value: 'priority', label: 'Priority' },
 	{ value: 'project',  label: 'Project' },
-	{ value: 'section', label: 'Project / section' },
+	{ value: 'section', label: 'Project / Section' },
 ];
 
 export function emptyCriteria(): TaskFilterCriteria {

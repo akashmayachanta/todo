@@ -327,6 +327,16 @@
 		return { name: placeName(task, projects, sections), color: p ? projectColor(p.color) : null };
 	}
 
+	/** A row's place, less what its group's header already says: the section under a project, nothing under a section. */
+	function rowPlace(task: Task) {
+		if (groupBy === 'section') return null;
+		if (groupBy !== 'project') return placeOf(task);
+		const c = task.project_id ? sections.find((x) => x.id === task.section_id) : null;
+		if (!c) return null;
+		const p = projects.find((x) => x.id === task.project_id);
+		return { name: c.name, color: p ? projectColor(p.color) : null };
+	}
+
 	// ── Layout: list, board or calendar ────────────────────────────────────────
 
 	let layoutKey = $derived(view === 'project' ? `project:${projectId}` : view === 'filter' ? `filter:${filterId}` : view);
@@ -1870,7 +1880,7 @@
 		showDoneSubtasks={settings.showCompleted}
 		showNote={settings.showNotes}
 		{now}
-		place={view === 'filter' ? (filterFields?.has('place') ? placeOf(task) : null) : withPlace && settings.showPlace ? placeOf(task) : null}
+		place={view === 'filter' ? (filterFields?.has('place') ? rowPlace(task) : null) : withPlace && settings.showPlace ? rowPlace(task) : null}
 		fields={view === 'filter' ? filterFields : null}
 		editingId={inlineEditId}
 		{editor}

@@ -215,7 +215,8 @@ function bucketKey(task: Task, by: Exclude<TaskGroupBy, 'none'>, today: string):
  * `allPriorities` (the board, so every priority is a drop target).
  */
 export function groupTasks(
-	tasks: Task[], by: Exclude<TaskGroupBy, 'none'>, ctx: GroupCtx, opts: { allPriorities?: boolean } = {},
+	tasks: Task[], by: Exclude<TaskGroupBy, 'none'>, ctx: GroupCtx,
+	opts: { allPriorities?: boolean; sort?: (a: Task, b: Task) => number } = {},
 ): Bucket[] {
 	const buckets = new Map<string, Bucket>(bucketSpecs(by, ctx).map((s) => [s.key, { ...s, tasks: [] }]));
 	for (const t of tasks) {
@@ -231,7 +232,7 @@ export function groupTasks(
 	const keepEmpty = by === 'priority' && opts.allPriorities;
 	return [...buckets.values()]
 		.filter((b) => b.tasks.length || keepEmpty)
-		.map((b) => ({ ...b, tasks: b.tasks.sort(byDue) }));
+		.map((b) => ({ ...b, tasks: b.tasks.sort(opts.sort ?? byDue) }));
 }
 
 // ── The grouping picked for Today and Upcoming, remembered in this browser ────

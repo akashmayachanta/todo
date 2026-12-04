@@ -29,6 +29,7 @@
 	import TaskDetail from '$lib/components/tasks/TaskDetail.svelte';
 	import TaskInlineEdit from '$lib/components/tasks/TaskInlineEdit.svelte';
 	import TaskCalendar from '$lib/components/tasks/TaskCalendar.svelte';
+	import TodayTimeline from '$lib/components/tasks/TodayTimeline.svelte';
 	import TaskKarma from '$lib/components/tasks/TaskKarma.svelte';
 	import TaskReporting from '$lib/components/tasks/TaskReporting.svelte';
 	import DisplayMenu from '$lib/components/tasks/DisplayMenu.svelte';
@@ -260,10 +261,35 @@
 	 * anything overdue sits in Overdue. With subtasks turned off, every due task on its own.
 	 */
 	let overdueRows = $derived(settings.showSubtasks ? taskRoots(overdue, parentOf) : overdue);
-	let todayRows = $derived.by(() => {
-		if (!settings.showSubtasks) return todayTasks;
+	/**
+	 * How Today ranks a row: its priority and time, or those of its most urgent subtask due
+	 * today when it's listed with them (a parent due later still shows at its subtask's time).
+	 */
+	let todayRank = $derived.by(() => {
+		const rank = new Map<string, Task>();
 		const inOverdue = new Set(overdueRows.map((t) => t.id));
-		return taskRoots(todayTasks, parentOf).filter((t) => !inOverdue.has(t.id));
+		for (const t of todayTasks) {
+			const root = settings.showSubtasks ? parentOf(t) ?? t : t;
+			if (inOverdue.has(root.id)) continue;
+			const r = rank.get(root.id) ?? { ...root, due_date: today, due_time: null };
+			const time = t.due_time && (!r.due_time || t.due_time < r.due_time) ? t.due_time : r.due_time;
+			rank.set(root.id, { ...r, priority: Math.min(r.priority, t.priority) as Task['priority'], due_time: time });
+		}
+		return rank;
+	});
+	/**
+	 * Today's order: earliest time first, then priority among the same time; untimed rows
+	 * last, by priority. Overdue rows stay ahead, oldest first.
+	 */
+	let byToday = $derived((a: Task, b: Task) => {
+		const ra = todayRank.get(a.id), rb = todayRank.get(b.id);
+		if (!ra || !rb) return ra ? 1 : rb ? -1 : byDue(a, b);
+		return byDue(ra, rb);
+	});
+	let todayRows = $derived.by(() => {
+		if (!settings.showSubtasks) return [...todayTasks].sort(byToday);
+		const inOverdue = new Set(overdueRows.map((t) => t.id));
+		return taskRoots(todayTasks, parentOf).filter((t) => !inOverdue.has(t.id)).sort(byToday);
 	});
 	let dueSubtasks = $derived(shownWhenDue(today));
 	/**
@@ -340,11 +366,10 @@
 	// ── Layout: list, board or calendar ────────────────────────────────────────
 
 	let layoutKey = $derived(view === 'project' ? `project:${projectId}` : view === 'filter' ? `filter:${filterId}` : view);
-	/** Today has no calendar: it is one day (and the overdue ones). */
+	/** Today's calendar is its hourly timeline (TodayTimeline). */
 	let layoutOptions = $derived<readonly TaskLayout[]>(
 		view === 'search' ? ['list']
 			: view === 'projects' ? ['list', 'board']
-			: view === 'today' ? ['list', 'board', 'table']
 			: ['list', 'board', 'calendar', 'table'],
 	);
 	let layout = $derived.by((): TaskLayout => {
@@ -382,7 +407,7 @@
 			: view === 'upcoming' ? upcomingRows.map((r) => r.task)
 			: null;
 		if (!source) return null;
-		return groupTasks(source, groupBy, groupCtx, { allPriorities: layout === 'board' })
+		return groupTasks(source, groupBy, groupCtx, { allPriorities: layout === 'board', sort: view === 'today' ? byToday : undefined })
 			.map((b) => ({ ...b, defaults: { ...baseDefaults, ...b.defaults } }));
 	});
 
@@ -567,6 +592,11 @@
 			: view === 'filter' ? filterTasks.filter(onCalendar)
 			: topLevel.filter((t) => onCalendar(t) && (view === 'inbox' ? t.project_id === null : t.project_id === projectId)),
 	));
+	/** What Today's timeline places: today's tasks and subtasks, those overdue left to the Overdue strip. */
+	let todayTimeline = $derived.by(() => {
+		const inOverdue = new Set(overdueRows.map((t) => t.id));
+		return withLentSubtasks(todayTasks).filter((t) => !inOverdue.has(t.id) && !(t.parent_id && inOverdue.has(t.parent_id)));
+	});
 	let calendarUndated = $derived(
 		view === 'upcoming' ? null
 			: view === 'filter' ? filterTasks.filter((t) => !onCalendar(t))
@@ -799,7 +829,8 @@
 	let navOrder = $derived.by((): Task[] => {
 		if (view === 'search') return [...searchOpen, ...searchDone];
 		let list: Task[];
-		if (layout === 'calendar') list = [...calendarTasks].sort(byDue).concat(calendarUndated ?? []);
+		if (layout === 'calendar' && view === 'today') list = [...overdueRows, ...todayTimeline].sort(byDue);
+		else if (layout === 'calendar') list = [...calendarTasks].sort(byDue).concat(calendarUndated ?? []);
 		else if (layout === 'table') list = tableGroups.flatMap((g) => withSubtasks([...g.tasks, ...g.done]));
 		else if (layout === 'board' || buckets) list = columns.flatMap((c) => withSubtasks([...c.tasks, ...c.done]));
 		else if (view === 'filter') list = filterTasks;
@@ -2349,6 +2380,20 @@
 					onopen={openTask}
 					{adder}
 					empty={view === 'filter' ? 'No tasks match this filter.' : view === 'today' ? 'Nothing due today.' : view === 'upcoming' ? 'Nothing coming up.' : ''}
+				/>
+			{:else if layout === 'calendar' && view === 'today'}
+				<TodayTimeline
+					tasks={todayTimeline}
+					overdue={overdueRows}
+					{passiveOf}
+					{parentOf}
+					{today}
+					{now}
+					onopen={openTask}
+					ontoggle={toggleTask}
+					onschedule={async (changes) => {
+						for (const c of changes) await patchTask(c.task, { due_date: today, due_time: c.time });
+					}}
 				/>
 			{:else if layout === 'calendar'}
 				{#if addingAt === 'main' || addingAt?.startsWith('date:')}

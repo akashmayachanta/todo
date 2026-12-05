@@ -1388,7 +1388,7 @@ html.sort-active * {
 
 /* Not its own: lent by its task's start, or taken from its first timed subtask (subtaskTimes.ts). */
 .task-due.task-due-lent {
-  color: var(--color-info);
+  color: var(--color-derived);
   font-style: italic;
   opacity: 0.75;
 }
@@ -1888,7 +1888,7 @@ button.task-modal-crumb:hover {
   white-space: nowrap;
 }
 .task-modal-sub-due-lent {
-  color: var(--color-info);
+  color: var(--color-derived);
   font-style: italic;
   opacity: 0.75;
 }
@@ -2679,7 +2679,7 @@ button.tcal-day:hover {
 
 /* A faded time: lent by its task's start, or taken from its first timed subtask. */
 .tcal-chip .tcal-chip-time.tcal-chip-time-lent {
-  color: var(--color-info);
+  color: var(--color-derived);
   font-style: italic;
   opacity: 0.75;
 }
@@ -3254,7 +3254,7 @@ button.tcal-day:hover {
 
 .ttable-row td.task-due-overdue { color: var(--color-danger); }
 .ttable-row td.task-due-today { color: var(--color-success); }
-.ttable-row td.ttable-due-lent { color: var(--color-info); font-style: italic; opacity: 0.75; }
+.ttable-row td.ttable-due-lent { color: var(--color-derived); font-style: italic; opacity: 0.75; }
 .ttable-pri[data-priority="1"] { color: var(--color-danger); font-weight: 600; }
 .ttable-pri[data-priority="2"] { color: var(--color-warning); font-weight: 600; }
 .ttable-pri[data-priority="3"] { color: var(--color-info); font-weight: 600; }
@@ -3939,7 +3939,7 @@ html.sort-active [data-move-id] {
 }
 
 .ttl-sub-time.tcal-chip-time-lent {
-  color: var(--color-info);
+  color: var(--color-derived);
   font-style: italic;
 }
 

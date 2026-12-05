@@ -117,6 +117,7 @@ html.widget-transparent body {
   --color-warning: oklch(46% 0.110 70);
   --color-info: oklch(44% 0.120 250);
   --color-week: oklch(45% 0.150 300);
+  --color-derived: oklch(45% 0.090 195);
   --color-status-ink: oklch(97% 0.006 245);
 
   color: var(--text-primary);

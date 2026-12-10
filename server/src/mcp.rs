@@ -426,7 +426,7 @@ fn complete_task_def() -> Value {
     json!({
         "name": "complete_task",
         "title": "Complete a task",
-        "description": "Ticks a task off, with its open subtasks. A repeating task stays open and moves to its next date instead.",
+        "description": "Ticks a task off, with its open subtasks. A repeating task stays open and moves to its next date instead; an overdue one moves to today if today is one of its dates, so each missed day is ticked on its own.",
         "inputSchema": { "type": "object", "properties": {
             "id": id_prop(),
             "today": { "type": "string", "description": "The user's date today, YYYY-MM-DD, for a repeating task's next date. The server's date when left out." },

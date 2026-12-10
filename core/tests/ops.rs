@@ -520,11 +520,15 @@ fn the_report_pages_newest_first_and_counts_whole_days() {
 }
 
 #[test]
-fn completing_an_overdue_repeating_task_rolls_past_today() {
+fn completing_an_overdue_repeating_task_lands_on_today_then_moves_on() {
     let (conn, ctx) = setup();
-    let t = task(&conn, &ctx, json!({ "title": "Stretch", "due_date": "2026-11-01", "recurrence": "every day" }));
+    let t = task(&conn, &ctx, json!({ "title": "Timesheet", "due_date": "2026-11-04", "recurrence": "every day" }));
+    // Yesterday's, filled late: today's is still to do.
+    let done = ops::complete_task(&conn, &ctx, &t.id, day("2026-11-05")).unwrap();
+    assert_eq!(done.due_date.as_deref(), Some("2026-11-05"));
     let done = ops::complete_task(&conn, &ctx, &t.id, day("2026-11-05")).unwrap();
     assert_eq!(done.due_date.as_deref(), Some("2026-11-06"));
+    assert_eq!(ops::list_completions(&conn, "2000-01-01T00:00:00Z").unwrap().items.len(), 2);
 }
 
 #[test]

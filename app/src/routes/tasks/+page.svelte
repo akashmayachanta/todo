@@ -609,10 +609,14 @@
 		patchTask(task, date ? { due_date: date } : { due_date: null, due_time: null });
 	}
 
-	/** Moves every overdue task (subtasks included) to `date`, keeping their times; reminders move with them. */
-	async function rescheduleOverdue(date: string) {
+	/**
+	 * Moves an Overdue group's tasks to `date`, keeping their times; reminders move with them.
+	 * In Today that is every overdue task, subtasks included; elsewhere (a filter grouped by
+	 * due date) only the group's own tasks.
+	 */
+	async function rescheduleOverdue(shown: Task[], date: string) {
 		if (!date) return;
-		const list = [...overdue];
+		const list = view === 'today' ? [...overdue] : [...shown];
 		for (const t of list) await patchTask(t, { due_date: date });
 		if (list.length) toast.success(`Rescheduled ${list.length} ${list.length === 1 ? 'task' : 'tasks'} to ${dayLabel(date, now)}`);
 	}
@@ -1950,11 +1954,7 @@
 			{title}
 			{#if opts.sub}<span class="task-group-sub">{opts.sub}</span>{/if}
 			<span class="task-group-count">{list.length}</span>
-			{#if opts.overdue}
-				<span class="task-group-action">
-					<DatePicker action="Reschedule" align="right" value={today} onchange={rescheduleOverdue} />
-				</span>
-			{/if}
+			{#if opts.overdue}{@render reschedule(list)}{/if}
 		</h2>
 		{#each list as task (task.id)}
 			{@render row(task, false, true)}
@@ -1962,14 +1962,23 @@
 	</section>
 {/snippet}
 
-{#snippet bucketHead(b: { key?: string; title: string; sub?: string; color?: string | null; overdue?: boolean }, count: number)}
+{#snippet bucketHead(b: { key?: string; title: string; sub?: string; color?: string | null; overdue?: boolean; tasks?: Task[] }, count: number)}
 	<h2 class="task-group-head" class:task-group-head-overdue={b.overdue}>
 		{#if b.color && (b.key?.startsWith('proj:') || b.key?.startsWith('cat:'))}<PlaceMark kind={b.key.startsWith('cat:') && !b.key.endsWith(':none') ? 'section' : 'project'} color={b.color} />
 		{:else if b.color}<span class="tasks-dot task-group-dot" style="background-color: {b.color}"></span>{/if}
 		{b.title}
 		{#if b.sub}<span class="task-group-sub">{b.sub}</span>{/if}
 		<span class="task-group-count">{count}</span>
+		{#if b.overdue && b.tasks?.length}{@render reschedule(b.tasks)}{/if}
 	</h2>
+{/snippet}
+
+<!-- On the Overdue heading in every layout: moves the overdue tasks to the picked date. -->
+{#snippet reschedule(shown: Task[])}
+	<span class="task-group-action">
+		<!-- The board's Overdue column is its first: a right-aligned calendar would run past the board's left edge, which clips it. -->
+		<DatePicker action="Reschedule" align={layout === 'board' ? 'left' : 'right'} value={today} onchange={(d) => rescheduleOverdue(shown, d)} />
+	</span>
 {/snippet}
 
 {#snippet sectionHead(c: TaskSection, count: number)}
@@ -2379,6 +2388,7 @@
 					ontoggle={toggleTask}
 					onopen={openTask}
 					{adder}
+					overdueAction={reschedule}
 					empty={view === 'filter' ? 'No tasks match this filter.' : view === 'today' ? 'Nothing due today.' : view === 'upcoming' ? 'Nothing coming up.' : ''}
 				/>
 			{:else if layout === 'calendar' && view === 'today'}
@@ -2391,6 +2401,7 @@
 					{now}
 					onopen={openTask}
 					ontoggle={toggleTask}
+					overdueAction={reschedule}
 					onschedule={async (changes) => {
 						for (const c of changes) await patchTask(c.task, { due_date: today, due_time: c.time });
 					}}

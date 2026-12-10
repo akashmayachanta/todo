@@ -21,6 +21,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -525,6 +527,18 @@ object BackgroundSync {
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+  /**
+   * Whether this app can use the network now. An allow-while-idle alarm wakes the
+   * phone in Doze, but Android still blocks apps' network there (activeNetwork is
+   * then null for this app), so a round would only fail with "can't reach the server".
+   */
+  private fun online(c: Context): Boolean {
+    val cm = c.getSystemService(ConnectivityManager::class.java) ?: return true
+    val net = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(net) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+  }
+
   /** Runs a round. False when it should be tried again soon (the job retries). */
   fun run(c: Context, source: String): Boolean {
     val app = c.applicationContext
@@ -532,6 +546,12 @@ object BackgroundSync {
     if (dir == null) {
       record(app, source, false, "Open the app once so it can sync in the background")
       return true
+    }
+    // No network (Doze, airplane mode): leave the round to WorkManager's one-off job,
+    // which waits for a connection, instead of recording a failure.
+    if (!online(app)) {
+      if (source != "job") SyncWorker.runOnce(app)
+      return false
     }
     synchronized(this) {
       val p = prefs(app)
@@ -546,16 +566,21 @@ object BackgroundSync {
         record(app, source, false, "Can't open the tasks database")
         return false
       }
+      var unreachable = false
       try {
         val o = JSONObject(json)
         Reminders.schedule(app, o.optJSONArray("reminders")?.toString() ?: "[]")
-        record(app, source, o.optBoolean("ok"), if (o.isNull("error")) null else o.optString("error"))
+        val error = if (o.isNull("error")) null else o.optString("error")
+        record(app, source, o.optBoolean("ok"), error)
+        // A network failure is worth another try soon; signed out or no server isn't.
+        unreachable = error?.startsWith("can't reach the server", ignoreCase = true) == true
       } catch (e: Exception) {
         record(app, source, false, e.toString())
       }
       // What came in shows on the home screen too.
       HomeWidgets.refreshAll(app)
-      return true
+      if (unreachable && source != "job") SyncWorker.runOnce(app)
+      return !unreachable
     }
   }
 

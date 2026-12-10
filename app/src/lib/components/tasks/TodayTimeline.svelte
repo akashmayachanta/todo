@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { Task } from '$lib/api';
 	import { plainText } from '$lib/links';
@@ -13,7 +13,7 @@
 	 * to the latest end. A line marks the current time. Overdue and untimed tasks sit in a
 	 * strip above the hours.
 	 */
-	let { tasks, overdue, passiveOf, parentOf, today, now, onopen, ontoggle, onschedule }: {
+	let { tasks, overdue, passiveOf, parentOf, today, now, onopen, ontoggle, onschedule, overdueAction }: {
 		/** Today's open tasks, subtasks too. */
 		tasks: Task[];
 		/** The overdue rows, shown in the strip. */
@@ -27,6 +27,8 @@
 		ontoggle: (task: Task) => void;
 		/** New times today ("HH:MM"), from a drop on the hours. */
 		onschedule: (changes: { task: Task; time: string }[]) => void;
+		/** Put at the end of the Overdue row (Reschedule), given the overdue rows. */
+		overdueAction?: Snippet<[Task[]]>;
 	} = $props();
 
 	/** Height of one hour, in rem. */
@@ -244,6 +246,7 @@
 					<div class="tcal-tray-list" role="list">
 						{#each overdue as task (task.id)}{@render chip(task, true, 0)}{/each}
 					</div>
+					{@render overdueAction?.(overdue)}
 				</div>
 			{/if}
 			{#if placed.untimed.length}

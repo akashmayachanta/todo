@@ -50,8 +50,10 @@ fn first_show_maximized(w: &tauri::WebviewWindow) {
 pub(crate) fn show_main(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
-        first_show_maximized(&w);
+        // Shown before it's maximized: maximizing a hidden window leaves WebView2 with
+        // stale bounds on Windows, so clicks land below what's drawn.
         let _ = w.show();
+        first_show_maximized(&w);
         let _ = w.set_focus();
     }
 }
@@ -188,9 +190,10 @@ pub fn run() {
 
             if let Some(w) = app.get_webview_window("main") {
                 if !st.minimized.load(Ordering::Relaxed) {
+                    // Show, then maximize (see show_main).
+                    let _ = w.show();
                     #[cfg(desktop)]
                     first_show_maximized(&w);
-                    let _ = w.show();
                 }
             }
 

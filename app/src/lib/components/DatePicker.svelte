@@ -64,6 +64,8 @@
 			selectedYear: current.getFullYear(),
 			firstWeekday: datePrefs.weekStart as Calendar['firstWeekday'],
 			selectedWeekends: [],
+			// Off: a click on the selected date would unselect it, so picking it took two clicks.
+			enableDateToggle: false,
 			onClickDate(self) {
 				const [picked] = self.context.selectedDates;
 				if (picked) pick(picked);

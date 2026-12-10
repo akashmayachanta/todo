@@ -32,7 +32,7 @@
 	 * completed tasks follow its open ones. A click opens a task, its check completes or
 	 * reopens it.
 	 */
-	let { groups, subrows, placeOf = null, passiveOf = null, now, ontoggle, onopen, adder, empty = '' }: {
+	let { groups, subrows, placeOf = null, passiveOf = null, now, ontoggle, onopen, adder, overdueAction, empty = '' }: {
 		groups: TableGroup[];
 		/** The subtasks listed under a task (none when subtasks are hidden). */
 		subrows: (task: Task) => Task[];
@@ -44,6 +44,8 @@
 		ontoggle: (task: Task) => void;
 		onopen: (task: Task) => void;
 		adder: Snippet<[string, AddDefaults]>;
+		/** Put at the end of an overdue group's heading (Reschedule), given its tasks. */
+		overdueAction?: Snippet<[Task[]]>;
 		/** Shown when no group has any task. */
 		empty?: string;
 	} = $props();
@@ -119,6 +121,7 @@
 							{g.title}
 							{#if g.sub}<span class="task-group-sub">{g.sub}</span>{/if}
 							<span class="task-group-count">{g.tasks.length}</span>
+							{#if g.overdue && g.tasks.length && overdueAction}{@render overdueAction(g.tasks)}{/if}
 						</th>
 					</tr>
 				{/if}

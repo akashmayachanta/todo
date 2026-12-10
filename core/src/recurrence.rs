@@ -42,13 +42,15 @@ fn rule(recurrence: &str) -> Option<Rule> {
     days.collect::<Option<Vec<u32>>>().map(Rule::OnDays)
 }
 
-/// The next due date after `due`, rolled on past `today` so finishing an overdue
-/// "every day" doesn't leave it overdue. None when the recurrence isn't understood.
+/// The next due date after `due`, rolled on to `today` or later so finishing an
+/// overdue "every day" doesn't leave it overdue. An overdue task can land on today,
+/// so yesterday's missed occurrence and today's are ticked one by one. None when
+/// the recurrence isn't understood.
 pub fn next_occurrence(recurrence: &str, due: NaiveDate, today: NaiveDate) -> Option<NaiveDate> {
     match rule(recurrence)? {
         Rule::Days(n) => {
             let mut next = due.checked_add_days(Days::new(n.into()))?;
-            while next <= today {
+            while next < today {
                 next = next.checked_add_days(Days::new(n.into()))?;
             }
             Some(next)
@@ -56,11 +58,11 @@ pub fn next_occurrence(recurrence: &str, due: NaiveDate, today: NaiveDate) -> Op
         // Counted from the first date, so the 31st comes back after a shorter month.
         Rule::Months(n) => (1u32..)
             .map(|k| due.checked_add_months(Months::new(k.checked_mul(n)?)))
-            .find(|next| next.is_none_or(|d| d > today))
+            .find(|next| next.is_none_or(|d| d >= today))
             .flatten(),
         Rule::OnDays(days) => {
             let mut next = due.checked_add_days(Days::new(1))?;
-            while next <= today || !days.contains(&next.weekday().num_days_from_sunday()) {
+            while next < today || !days.contains(&next.weekday().num_days_from_sunday()) {
                 next = next.checked_add_days(Days::new(1))?;
             }
             Some(next)
@@ -90,15 +92,24 @@ mod tests {
     }
 
     #[test]
-    fn rolls_past_today_when_overdue() {
-        assert_eq!(next("every day", "2026-11-01", "2026-11-05").unwrap(), "2026-11-06");
+    fn rolls_on_to_today_when_overdue() {
+        // Yesterday's missed one lands on today, which is then ticked on its own.
+        assert_eq!(next("every day", "2026-11-04", "2026-11-05").unwrap(), "2026-11-05");
+        assert_eq!(next("every day", "2026-11-05", "2026-11-05").unwrap(), "2026-11-06");
+        assert_eq!(next("every day", "2026-11-01", "2026-11-05").unwrap(), "2026-11-05");
+        // Today only when it is one of the rule's dates.
         assert_eq!(next("every week", "2026-10-20", "2026-11-05").unwrap(), "2026-11-10");
+        assert_eq!(next("every week", "2026-10-22", "2026-11-05").unwrap(), "2026-11-05");
+        assert_eq!(next("every month", "2026-10-05", "2026-11-05").unwrap(), "2026-11-05");
+        // 2026-11-05 is a Thursday, 2026-11-06 a Friday.
+        assert_eq!(next("every weekday", "2026-11-02", "2026-11-05").unwrap(), "2026-11-05");
+        assert_eq!(next("every monday", "2026-11-02", "2026-11-05").unwrap(), "2026-11-09");
     }
 
     #[test]
     fn months_clamp_but_count_from_the_first_date() {
         assert_eq!(next("every month", "2026-01-31", "2026-01-31").unwrap(), "2026-02-28");
-        assert_eq!(next("every month", "2026-01-31", "2026-02-28").unwrap(), "2026-03-31");
+        assert_eq!(next("every month", "2026-01-31", "2026-03-01").unwrap(), "2026-03-31");
         assert_eq!(next("every year", "2028-02-29", "2028-02-29").unwrap(), "2029-02-28");
     }
 

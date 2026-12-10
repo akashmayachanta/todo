@@ -990,7 +990,7 @@ fn sync_parent_minutes(conn: &Connection, ctx: &Ctx, parent_id: &str, had: bool)
 }
 
 /// Ticks a task, whichever device does it. A repeating task stays open and moves
-/// to its next date after `today` (with its reminder), and a subtask's time leaves
+/// to its next date (with its reminder), an overdue one no earlier than `today`, and a subtask's time leaves
 /// its task's remaining total. Returns the task as it is now; one already done
 /// is returned as it is.
 pub fn complete_task(conn: &Connection, ctx: &Ctx, id: &str, today: NaiveDate) -> Result<Task> {

@@ -424,7 +424,8 @@
 	/** What Settings says about the last sync made with the app closed. */
 	function backgroundLine(run: BackgroundRun | null | undefined): { ok: boolean; text: string } {
 		if (!run) return { ok: false, text: "Hasn't run with the app closed yet. Close the app and check back in 20 minutes." };
-		const when = ago(new Date(run.at).toISOString());
+		const by = run.source === 'alarm' ? ' (alarm)' : run.source === 'job' ? ' (job)' : '';
+		const when = ago(new Date(run.at).toISOString()) + by;
 		return run.ok ? { ok: true, text: `Last ran ${when}: up to date` } : { ok: false, text: `Last ran ${when}: ${run.error ?? 'failed'}` };
 	}
 
@@ -1516,12 +1517,19 @@
 		color: var(--color-warning);
 	}
 
-	/* Phones: one fixed-height panel. It first lists the sections; tapping one opens
+	/* Phones: a full-screen page. It first lists the sections; tapping one opens
 	   it as its own page with a back arrow, and only that page scrolls. */
 	@media (max-width: 720px) {
 		.set-panel {
+			position: fixed;
+			inset: 0;
 			flex-direction: column;
-			height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+			width: 100%;
+			height: 100dvh;
+			padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+			border: 0;
+			border-radius: 0;
+			box-shadow: none;
 		}
 		.set-panel:not(.set-open) .set-body,
 		.set-panel.set-open .set-nav {

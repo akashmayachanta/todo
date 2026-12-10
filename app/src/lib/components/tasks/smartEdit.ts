@@ -37,6 +37,8 @@ export function smartPatch(smart: QuickAdd, task: Task): TaskPatch {
 	}
 	if (kinds.has('reminder')) patch.remind_at = smart.remind_at;
 	if (kinds.has('duration')) patch.duration_minutes = smart.duration_minutes;
+	// A time range ("9:30a-5:30p") is read as a date token that also sets the duration.
+	else if (kinds.has('date') && smart.duration_minutes !== null) patch.duration_minutes = smart.duration_minutes;
 	return patch;
 }
 

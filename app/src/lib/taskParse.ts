@@ -79,12 +79,16 @@ export function localInstant(date: string, time: string | null): string {
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const DAY_WORD = '(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day)?|tuesday|wednesday|thursday|saturday';
+/** Between the two ends of a day range: "tue-thu", "tue – thu", "tue to thu". */
+const RANGE_SEP = String.raw`\s*[-–]\s*|\s+to\s+`;
+/** One day, or a range of them. */
+const DAY_ITEM = `(?:${DAY_WORD})(?:(?:${RANGE_SEP})(?:${DAY_WORD}))?`;
 const RECURRENCE_RE = new RegExp(
-	String.raw`\bevery\s+(?:` +
+	String.raw`\bev(?:ery)?\s+(?:` +
 		String.raw`(other\s+(?:day|week|month|year))` +
 		String.raw`|(\d+)\s+(days?|weeks?|months?|years?)` +
 		String.raw`|(weekday|workday|day|week|month|year)` +
-		String.raw`|((?:${DAY_WORD})(?:\s*(?:,|and|&)\s*(?:${DAY_WORD}))*)` +
+		String.raw`|(${DAY_ITEM}(?:\s*(?:,|and|&)\s*${DAY_ITEM})*)` +
 		String.raw`)\b`,
 	'i',
 );
@@ -107,8 +111,19 @@ function normaliseMatch(m: RegExpExecArray): string {
 		return count === 1 ? `every ${u}` : `every ${count} ${u}s`;
 	}
 	if (simple) return `every ${simple.toLowerCase() === 'workday' ? 'weekday' : simple.toLowerCase()}`;
-	const names = days.split(/\s*(?:,|and|&)\s*/i).filter(Boolean).map(weekdayName);
+	const names = days
+		.split(/\s*(?:,|and|&)\s*/i)
+		.filter(Boolean)
+		.flatMap((item) => {
+			const [from, to] = item.split(new RegExp(RANGE_SEP, 'i')).map(weekdayName);
+			if (!to) return [from];
+			// "fri-mon" wraps past the weekend: fri, sat, sun, mon.
+			const start = WEEKDAYS.indexOf(from);
+			const span = (WEEKDAYS.indexOf(to) - start + 7) % 7;
+			return Array.from({ length: span + 1 }, (_, i) => WEEKDAYS[(start + i) % 7]);
+		});
 	const unique = WEEKDAYS.filter((d) => names.includes(d));
+	if (unique.join() === WEEKDAYS.slice(1, 6).join()) return 'every weekday';
 	return `every ${unique.join(', ')}`;
 }
 
@@ -116,7 +131,7 @@ function normaliseMatch(m: RegExpExecArray): string {
 export function normalizeRecurrence(text: string): string | null {
 	const t = text.trim().replace(/\s+/g, ' ');
 	if (!t) return null;
-	const phrase = /^every\b/i.test(t) ? t : `every ${t}`;
+	const phrase = /^ev(?:ery)?\b/i.test(t) ? t : `every ${t}`;
 	const m = RECURRENCE_RE.exec(phrase);
 	return m && m.index === 0 && m[0].length === phrase.length ? normaliseMatch(m) : null;
 }
@@ -475,11 +490,20 @@ export function parseQuickAdd(
 	if (dateAt >= 0 && weekWord && weekWord.index > hits[dateAt].index) dateAt = -1;
 	if (dateAt >= 0 && weekWord) tokens.splice(tokens.findIndex((t) => t.kind === 'date' && t.start === weekWord.index + weekWord[1].length), 1);
 	let timeOnly = false;
+	// "9:30am to 10:30am", "9-10am": the end of the range is the duration, unless "for …" gave one.
+	const rangeDuration = (hit: chrono.ParsedResult) => {
+		if (!hit.end?.isCertain('hour') || out.duration_minutes !== null) return;
+		if (tokens.some((t) => t.kind === 'duration')) return; // "no duration"
+		const minutes = Math.round((hit.end.date().getTime() - hit.start.date().getTime()) / 60_000);
+		const span = ((minutes % 1440) + 1440) % 1440; // "11pm to 1am" runs past midnight
+		if (span > 0) out.duration_minutes = span;
+	};
 	if (dateAt >= 0) {
 		const hit = hits[dateAt];
 		const date = hit.start.date();
 		out.due_date = ymd(date);
 		out.due_time = hit.start.isCertain('hour') ? timeOf(date) : null;
+		if (out.due_time) rangeDuration(hit);
 		add('date', hit.index, hit.index + hit.text.length);
 	}
 	if (out.due_time === null) {
@@ -501,6 +525,7 @@ export function parseQuickAdd(
 				timeOnly = true;
 			}
 			out.due_time = timeOf(date);
+			rangeDuration(hit);
 			add('date', hit.index, hit.index + hit.text.length);
 		}
 	}

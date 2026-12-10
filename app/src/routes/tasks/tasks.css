@@ -513,6 +513,16 @@
   margin-left: auto;
 }
 
+/* The table's heading is a cell, not a flex row. */
+.ttable-group .task-group-action {
+  float: right;
+  font-weight: 400;
+}
+
+.ttl-strip-row .task-group-action {
+  flex: none;
+}
+
 .task-group-sub {
   font-family: var(--font-prose);
   font-weight: 400;

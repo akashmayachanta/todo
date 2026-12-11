@@ -23,7 +23,8 @@
 </script>
 
 {#if $confirmStore.open}
-	<div class="fixed inset-0 z-[80] bg-[var(--color-scrim)]" transition:fade={{ duration: 150 }}>
+	<!-- Above the task modal (--z-modal), so a delete from an open task shows. -->
+	<div class="fixed inset-0 z-[calc(var(--z-modal)+10)] bg-[var(--color-scrim)]" transition:fade={{ duration: 150 }}>
 		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 		<div class="absolute inset-0" onclick={cancel}></div>
 

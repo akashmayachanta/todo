@@ -2383,8 +2383,9 @@ button.task-modal-crumb:hover {
   opacity: 0.4;
 }
 
-/* A board card moves by dragging it anywhere (touch: holding it first), so it has no grip. */
-.task-card .task-grip {
+/* A board card moves by dragging it anywhere (touch: holding it first), so it has no grip.
+   The subtasks listed in it keep theirs: the mouse has no other way to move one. */
+.task-card > .task-item > .task-row > .task-grip {
   display: none;
 }
 

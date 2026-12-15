@@ -308,8 +308,8 @@ Don't use the Android emulator under WSL; it runs poorly there. Use a real phone
 ## 4. Server on Linux (Ubuntu VM)
 
 The server builds and runs natively on Linux, as your own user, with no service and no
-sudo. You start it when you need it, and Ctrl+C stops it. It has no tray icon there and
-logs to the terminal. Tested with rustup 1.29.3 and rustc 1.100.1.
+sudo. You start and stop it when you need it with `start.sh` and `stop.sh`. It has no
+tray icon there. Tested with rustup 1.29.3 and rustc 1.100.1.
 
 ### 4.1 One-time setup
 
@@ -343,27 +343,32 @@ bash scripts/build-server-linux.sh
 bash scripts/install-server-linux.sh
 ```
 
-The install script puts `tasks-server` and `web/` in `~/tasks-server` (set `TASKS_DIR`
-for another folder). The first time, it copies `.env.example` to `~/tasks-server/.env`;
+The install script puts `tasks-server`, `web/`, `start.sh` and `stop.sh` in
+`~/tasks-server` (set `TASKS_DIR` for another folder). The first time, it copies `.env.example` to `~/tasks-server/.env`;
 after that it keeps `.env` and `data/`. For each update, pull or copy the new code, run
-both lines again, then restart the server if it's running.
+both lines again, then `stop.sh` and `start.sh` if it's running.
 
 ### 4.3 Run it
 
 ```bash
-~/tasks-server/tasks-server        # Ctrl+C stops it
+~/tasks-server/start.sh     # runs it in the background
+~/tasks-server/stop.sh      # stops it
 ```
 
-It reads `~/tasks-server/.env` and keeps its data in `~/tasks-server/data/`, from
-whatever folder you start it in. Check it from another terminal:
+`start.sh` keeps it running after you close the terminal or SSH session, and says so if
+it's already running. It logs to `~/tasks-server/tasks-server.log`, and keeps the run
+before in `tasks-server.log.1`. If the server stops right away, such as when the port is
+taken, `start.sh` prints the log.
+
+It reads `~/tasks-server/.env` and keeps its data in `~/tasks-server/data/`. Check it:
 
 ```bash
 curl http://localhost:8050/tasks-api/health
+tail -f ~/tasks-server/tasks-server.log
 ```
 
-To keep it running after you close the terminal or SSH session, start it inside `tmux`
-(`sudo apt install tmux`): run `tmux new -s tasks`, start the server, then press
-Ctrl+B, D to leave it running. `tmux attach -t tasks` brings it back.
+To watch it in the foreground instead, run `~/tasks-server/tasks-server`; Ctrl+C stops it.
+It doesn't start at boot: run `start.sh` after the VM restarts.
 
 ### 4.4 Reach it from other machines
 
@@ -381,9 +386,9 @@ The phone still needs HTTPS: run the tunnel (`ngrok http 8050`) in the VM.
 The `.db` files work the same on Linux. Copy them with the `-wal` files, which hold the
 latest changes.
 
-1. Use **Exit** on the Windows server's tray icon, and stop the Linux one if it's running.
+1. Use **Exit** on the Windows server's tray icon, and run `~/tasks-server/stop.sh` in the VM.
 2. Copy every `*.db*` file from the Windows server's `data\` folder into `~/tasks-server/data/`.
-3. Start the Linux server.
+3. Run `~/tasks-server/start.sh`.
 
 Devices stay signed in: their tokens are in `accounts.db`. Change each app's server address
 in Settings. Don't run both servers again afterwards, or each gets different edits.
@@ -392,7 +397,7 @@ in Settings. Don't run both servers again afterwards, or each gets different edi
 
 | Task | Command |
 |---|---|
-| Change settings | Edit `~/tasks-server/.env`, then restart the server |
+| Change settings | Edit `~/tasks-server/.env`, then `stop.sh` and `start.sh` |
 | Reset a password | `~/tasks-server/tasks-server reset-password` (safe while it runs) |
 | Offer app updates | Copy `tasks-app.exe`, `tasks.apk` and their `.version` files into `~/tasks-server/`. `copy-release.bat` only fills the Windows server's folder |
 

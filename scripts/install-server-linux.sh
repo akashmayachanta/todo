@@ -2,10 +2,11 @@
 # Installs or updates the server that build-server-linux.sh built, in a folder of
 # your own. No sudo, no service: you start it when you need it.
 #   bash scripts/install-server-linux.sh
-# It puts tasks-server and web/ in ~/tasks-server (set TASKS_DIR for another
-# folder). .env and data/ there are kept. The first install copies .env.example
-# to .env. Then run it with:
-#   ~/tasks-server/tasks-server        (Ctrl+C stops it)
+# It puts tasks-server, web/, start.sh and stop.sh in ~/tasks-server (set
+# TASKS_DIR for another folder). .env and data/ there are kept. The first install
+# copies .env.example to .env. Then:
+#   ~/tasks-server/start.sh    runs it in the background
+#   ~/tasks-server/stop.sh     stops it
 set -euo pipefail
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -32,6 +33,8 @@ rm -rf "$DIR/web.new"
 cp -r "$WEB" "$DIR/web.new"
 rm -rf "$DIR/web"
 mv "$DIR/web.new" "$DIR/web"
+install -m 0755 "$ROOT/scripts/linux-server/start.sh" "$DIR/start.sh"
+install -m 0755 "$ROOT/scripts/linux-server/stop.sh" "$DIR/stop.sh"
 if [ ! -f "$DIR/.env" ]; then
   install -m 0600 "$ROOT/.env.example" "$DIR/.env"
   echo "Created $DIR/.env from .env.example; edit it if needed."
@@ -40,7 +43,9 @@ chmod 0700 "$DIR/data"
 
 echo
 echo "Done: installed in $DIR"
-echo "  start:           $DIR/tasks-server   (Ctrl+C stops it)"
+echo "  start:           $DIR/start.sh"
+echo "  stop:            $DIR/stop.sh"
+echo "  log:             $DIR/tasks-server.log"
 echo "  settings:        $DIR/.env, read when it starts"
 echo "  reset password:  $DIR/tasks-server reset-password"
-echo "If it's running, stop it and start it again to use the new build."
+echo "If it's running, run stop.sh and start.sh to use the new build."

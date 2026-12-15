@@ -1,2 +1,5 @@
+# LF in the repo and in the working copy, whatever core.autocrlf says, so git
+# never warns that LF will be replaced by CRLF. Only .bat files need CRLF.
+* text=auto eol=lf
 *.sh  text eol=lf
 *.bat text eol=crlf

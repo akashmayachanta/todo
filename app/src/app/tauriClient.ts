@@ -102,5 +102,7 @@ export const tauriTasksClient: TasksClient = {
 	reopen: (id) => write('tasks_reopen', { id }),
 	delete: (id) => write('tasks_delete', { id }).then(done),
 	deleteCompleted: (ids) => write<number>('tasks_delete_completed', { ids }),
+	archive: (id) => write('tasks_archive', { id }).then(done),
+	archiveCompleted: (ids) => write<number>('tasks_archive_completed', { ids }),
 	reorder: (ids) => write('tasks_reorder', { ids }),
 };

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the signed release APK inside WSL2 Ubuntu.
-# Run from Ubuntu:  bash /mnt/c/Drive/Vault/todo/build-android.sh
+# Run from Ubuntu:  bash /mnt/c/Drive/Vault/todo/scripts/build-android.sh
 # One-time setup (SDK, NDK, JDK, keystore, android:init): see BUILD.md, section 3.
 # app/scripts/bump-version.mjs picks the version: the Windows build's when it is
 # newer than the last APK's, else one higher. It is written to
@@ -8,14 +8,14 @@
 # for app updates.
 set -euo pipefail
 
-SRC="$(cd "$(dirname "$0")" && pwd)"   # the Windows repo, seen from WSL
+SRC="$(cd "$(dirname "$0")/.." && pwd)"   # the Windows repo, seen from WSL
 DEST="${DEST:-$HOME/GIT/todo}"           # the Linux copy that is built
 
 # Run from the Linux copy, the sync would copy it onto itself: the APK would be
 # built from stale code and left in Linux, not in the Windows repo.
 if [ "$(realpath -m "$SRC")" = "$(realpath -m "$DEST")" ]; then
   echo "error: this is the Linux copy ($DEST); it is built from the Windows repo." >&2
-  echo "Run the Windows one instead:  bash /mnt/c/Drive/Vault/todo/build-android.sh" >&2
+  echo "Run the Windows one instead:  bash /mnt/c/Drive/Vault/todo/scripts/build-android.sh" >&2
   exit 1
 fi
 
@@ -46,7 +46,7 @@ rsync -a --delete "$SRC/app/android/" "$DEST/app/android/"
 MANIFEST="$DEST/app/src-tauri/Cargo.toml"
 sed -i 's/^crate-type = \["rlib"\]$/crate-type = ["cdylib", "rlib"]/' "$MANIFEST"
 if ! grep -q '^crate-type = \["cdylib", "rlib"\]$' "$MANIFEST"; then
-  echo "error: couldn't set crate-type to cdylib in $MANIFEST; see build-android.sh." >&2
+  echo "error: couldn't set crate-type to cdylib in $MANIFEST; see scripts/build-android.sh." >&2
   exit 1
 fi
 

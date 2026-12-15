@@ -171,7 +171,7 @@ exe. `TASKS_ENV_FILE` names a different file. See `.env.example`:
 ### In a browser
 
 The server also serves the app's UI at `http://<pc-ip>:8050/tasks-app/` (and `/`
-redirects there). `build-server.bat` builds it (`npm run build:web` in `app/`,
+redirects there). `scripts/build-server.bat` (or `scripts/build-server-linux.sh`) builds it (`npm run build:web` in `app/`,
 base path `/tasks-app`) and copies `app\build-web` to `web\` next to the exe.
 Without that folder the page is off.
 
@@ -325,9 +325,9 @@ npm run android:build     # tauri android build --apk
 ```
 
 `android:init` writes `src-tauri/gen/android`. Commit that folder, but never the
-keystore. `scripts/android-permissions.mjs` adds `POST_NOTIFICATIONS`,
+keystore. `app/scripts/android-permissions.mjs` adds `POST_NOTIFICATIONS`,
 `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM` and `RECEIVE_BOOT_COMPLETED`.
-`scripts/android-icons.mjs` copies `src-tauri/icons/android` into it before each
+`app/scripts/android-icons.mjs` copies `src-tauri/icons/android` into it before each
 build, since that folder starts with Tauri's default icons.
 
 **Reminders on Android are scheduled notifications.** After every sync or edit,

@@ -208,9 +208,10 @@
 									<span class="report-chip-title">{plainText(r.task.title)}</span>
 								</button>
 							{:else}
-								<span class="report-chip report-chip-gone">
+								<span class="report-chip report-chip-gone" title="Archived">
 									<span class="report-chip-check" aria-hidden="true"></span>
-									<span class="report-chip-title">A deleted task</span>
+									<span class="report-chip-title">{r.deleted_title ? plainText(r.deleted_title) : 'An archived task'}</span>
+									<span class="sr-only">(archived)</span>
 								</span>
 							{/if}
 							<span class="report-meta">

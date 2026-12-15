@@ -2,7 +2,7 @@
 	import PlaceMark from '$lib/components/tasks/PlaceMark.svelte';
 	import DescriptionEdit from '$lib/components/tasks/DescriptionEdit.svelte';
 	import LinkedText from '$lib/components/tasks/LinkedText.svelte';
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -975,6 +975,32 @@
 		}
 	}
 
+	/**
+	 * The done tasks of the project or Inbox on screen, shown or not (subtasks too):
+	 * whether its menus offer "Archive completed tasks".
+	 */
+	let doneHere = $state<Task[]>([]);
+	let doneHereLoad = 0;
+	async function loadDoneHere() {
+		const n = ++doneHereLoad;
+		if (view !== 'project' && view !== 'inbox') {
+			doneHere = [];
+			return;
+		}
+		try {
+			const list = view === 'project' && projectId
+				? await api.tasks.list({ completed: true, project_id: projectId, limit: 1000 })
+				: await api.tasks.list({ completed: true, inbox: true, limit: 1000 });
+			if (n === doneHereLoad) doneHere = list;
+		} catch {
+			// The menus just leave Archive out.
+		}
+	}
+	$effect(() => {
+		void view; void projectId; void tasks;
+		untrack(() => loadDoneHere());
+	});
+
 	async function reloadTasks() {
 		try {
 			tasks = await api.tasks.list();
@@ -1124,16 +1150,27 @@
 	}
 
 	async function deleteTask(task: Task) {
-		const subs = subtasksOf(task.id).length;
-		if (!(await confirmDialog(`Delete "${plainText(task.title)}"${subs ? ` and its ${subs} subtask${subs > 1 ? 's' : ''}` : ''}?`))) return;
+		const subs = subtasksOf(task.id);
+		const ticked = !!task.completed_at || !!task.recurrence || subs.some((s) => s.completed_at);
+		const what = `"${plainText(task.title)}"${subs.length ? ` and its ${subs.length} subtask${subs.length > 1 ? 's' : ''}` : ''}`;
+		if (!(await confirmDialog(`Delete ${what}?${ticked ? ' Its completions leave Reporting and Karma too.' : ''}`))) return;
+		await removeTask(task, 'delete');
+	}
+
+	/** Only for a done task: it leaves the lists, its ticks stay in Reporting and Karma. */
+	async function archiveTask(task: Task) {
+		await removeTask(task, 'archive');
+	}
+
+	async function removeTask(task: Task, how: 'delete' | 'archive') {
 		try {
-			await api.tasks.delete(task.id);
+			await (how === 'delete' ? api.tasks.delete(task.id) : api.tasks.archive(task.id));
 			tasks = tasks.filter((t) => t.id !== task.id && t.parent_id !== task.id);
 			completed = completed.filter((t) => t.id !== task.id);
 			searchOpen = searchOpen.filter((t) => t.id !== task.id);
 			searchDone = searchDone.filter((t) => t.id !== task.id);
 			if (taskId === task.id) closeTask();
-			toast.success('Task deleted');
+			toast.success(how === 'delete' ? 'Task deleted' : 'Task archived');
 			if (task.parent_id !== null && task.duration_minutes) await reloadTasks();
 		} catch (e) {
 			toast.error(errorDetail(e));
@@ -1387,14 +1424,15 @@
 	}
 
 	/** Works whether or not the Completed section is shown, so it asks the DB for this page's done tasks. */
-	async function clearCompleted(section?: TaskSection) {
+	async function clearCompleted(how: 'delete' | 'archive', section?: TaskSection) {
 		let ids: string[];
 		try {
+			// Done subtasks of open tasks too, so a task's count drops to its open subtasks.
 			const done = section
-				? (await api.tasks.list({ completed: true, project_id: section.project_id })).filter((t) => t.section_id === section.id)
+				? (await api.tasks.list({ completed: true, project_id: section.project_id, limit: 1000 })).filter((t) => t.section_id === section.id)
 				: projectId
-					? await api.tasks.list({ completed: true, project_id: projectId })
-					: await api.tasks.list({ completed: true, inbox: true });
+					? await api.tasks.list({ completed: true, project_id: projectId, limit: 1000 })
+					: await api.tasks.list({ completed: true, inbox: true, limit: 1000 });
 			ids = done.map((t) => t.id);
 		} catch (e) {
 			toast.error(errorDetail(e));
@@ -1404,14 +1442,19 @@
 			toast.success('No completed tasks here');
 			return;
 		}
-		if (!(await confirmDialog(`Delete all ${ids.length} completed task${ids.length > 1 ? 's' : ''} ${section ? `in "${section.name}"` : 'here'}? This can't be undone.`))) return;
+		const n = `${ids.length} completed task${ids.length > 1 ? 's' : ''} ${section ? `in "${section.name}"` : 'here'}`;
+		const ask = how === 'delete'
+			? `Delete all ${n}? They leave Reporting and Karma too. This can't be undone.`
+			: `Archive all ${n}? They leave the lists; Reporting and Karma keep them.`;
+		const opts = how === 'archive' ? { title: 'Archive', confirmLabel: 'Archive', archive: true } : undefined;
+		if (!(await confirmDialog(ask, opts))) return;
 		try {
-			await api.tasks.deleteCompleted(ids);
+			await (how === 'delete' ? api.tasks.deleteCompleted(ids) : api.tasks.archiveCompleted(ids));
 			const gone = new Set(ids);
 			tasks = tasks.filter((t) => !gone.has(t.id) && !(t.parent_id && gone.has(t.parent_id)));
 			completed = completed.filter((t) => !gone.has(t.id));
 			if (taskId && gone.has(taskId)) closeTask();
-			toast.success('Completed tasks deleted');
+			toast.success(how === 'delete' ? 'Completed tasks deleted' : 'Completed tasks archived');
 			await reloadTasks();
 		} catch (e) {
 			toast.error(errorDetail(e));
@@ -1680,8 +1723,8 @@
 			movingSection = c;
 		} else if (id === 'pin') {
 			pin({ kind: 'section', id: c.id });
-		} else if (id === 'clear') {
-			clearCompleted(c);
+		} else if (id === 'clear' || id === 'archive') {
+			clearCompleted(id === 'clear' ? 'delete' : 'archive', c);
 		} else {
 			deleteSection(c);
 		}
@@ -1925,6 +1968,7 @@
 		onmove={(t) => openMove([t])}
 		onduplicate={duplicateTask}
 		onpin={isDesktop ? (t) => pin({ kind: 'task', id: t.id }) : null}
+		onarchive={archiveTask}
 		ondelete={deleteTask}
 		selectedIds={selection}
 		onselect={selectTask}
@@ -2042,6 +2086,7 @@
 						: []),
 					...(projects.length > 1 ? [{ id: 'move', label: 'Move to project…' }] : []),
 					...(isDesktop ? [{ id: 'pin', label: 'Pin to desktop' }] : []),
+					...(doneHere.some((t) => t.section_id === c.id) ? [{ id: 'archive', label: 'Archive completed tasks', archive: true }] : []),
 					{ id: 'clear', label: 'Delete completed tasks', danger: true },
 					{ id: 'delete', label: 'Delete section', danger: true },
 				]}
@@ -2232,10 +2277,11 @@
 							ariaLabel="Project actions"
 							items={[
 								{ id: 'edit', label: 'Edit' },
+								...(doneHere.length ? [{ id: 'archive', label: 'Archive completed tasks', archive: true }] : []),
 								{ id: 'clear', label: 'Delete completed tasks', danger: true },
 								{ id: 'delete', label: 'Delete project', danger: true },
 							]}
-							onselect={(id) => (id === 'edit' ? editProject(project!) : id === 'clear' ? clearCompleted() : deleteProject(project!))}
+							onselect={(id) => (id === 'edit' ? editProject(project!) : id === 'clear' ? clearCompleted('delete') : id === 'archive' ? clearCompleted('archive') : deleteProject(project!))}
 						>
 							{#snippet icon()}
 								<svg aria-hidden="true" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zm6 0a2 2 0 11-4 0 2 2 0 014 0zm6 0a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
@@ -2540,7 +2586,8 @@
 			{#if completedShown && view === 'inbox' && layout !== 'calendar' && doneTop.length}
 				<p class="tasks-done-foot">
 					{doneTop.length} completed {doneTop.length === 1 ? 'task' : 'tasks'} shown
-					<button type="button" class="tasks-done-foot-btn" onclick={() => clearCompleted()}>Delete all</button>
+					<button type="button" class="tasks-done-foot-btn" onclick={() => clearCompleted('archive')}>Archive all</button>
+					<button type="button" class="tasks-done-foot-btn" onclick={() => clearCompleted('delete')}>Delete all</button>
 				</p>
 			{/if}
 		</div>
@@ -2580,6 +2627,7 @@
 		ontoggle={toggleTask}
 		onaddsubtask={addSubtask}
 		onopen={openTask}
+		onarchive={archiveTask}
 		ondelete={deleteTask}
 		onclose={closeTask}
 		onplace={goPlace}

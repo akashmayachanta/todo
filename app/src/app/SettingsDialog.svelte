@@ -457,14 +457,37 @@
 
 	const phone = () => window.matchMedia('(max-width: 720px)').matches;
 
+	// On a phone, back leaves the section for the list first.
+	function goBack() {
+		if (opened && phone()) opened = false;
+		else onclose();
+	}
+
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'Escape' && !e.defaultPrevented) {
 			e.preventDefault();
-			// On a phone, Escape (Android's back) leaves the section for the list first.
-			if (opened && phone()) opened = false;
-			else onclose();
+			goBack();
 		}
 	}
+
+	// Android's back button or swipe. While this listener is set it replaces the
+	// default (leaving the app); it goes when the dialog closes.
+	onMount(() => {
+		if (!android) return;
+		let stop: (() => void) | null = null;
+		let gone = false;
+		import('@tauri-apps/api/app')
+			.then(({ onBackButtonPress }) => onBackButtonPress(() => goBack()))
+			.then((l) => {
+				if (gone) l.unregister();
+				else stop = () => void l.unregister();
+			})
+			.catch(() => {});
+		return () => {
+			gone = true;
+			stop?.();
+		};
+	});
 
 	function focusOnMount(node: HTMLElement) {
 		node.focus();

@@ -1,7 +1,9 @@
 @echo off
 rem Builds the sync server: target\release\tasks-server.exe
+rem For a Linux server, use scripts/build-server-linux.sh on the Linux machine.
 setlocal
-cd /d "%~dp0" || exit /b 1
+cd /d "%~dp0.." || exit /b 1
+set "ROOT=%CD%"
 
 cargo build --release -p tasks-server || exit /b 1
 
@@ -16,6 +18,6 @@ if errorlevel 1 (
 popd
 
 echo.
-echo Done: %~dp0target\release\tasks-server.exe
-echo Web UI: %~dp0target\release\web, at http://^<this PC^>:8050/tasks-app/
+echo Done: %ROOT%\target\release\tasks-server.exe
+echo Web UI: %ROOT%\target\release\web, at http://^<this PC^>:8050/tasks-app/
 echo Double-click it to start it in the tray. Use Exit on its icon before building again.

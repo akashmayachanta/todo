@@ -112,6 +112,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(&p("/report"), get(report))
         .route(&p("/reorder"), post(reorder_tasks))
         .route(&p("/delete-completed"), post(delete_completed))
+        .route(&p("/archive-completed"), post(archive_completed))
         .route(&p("/auth/login"), post(login))
         .route(&p("/auth/register"), post(register))
         .route(&p("/auth/me"), get(me))
@@ -128,6 +129,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(&p("/app/download"), get(download_release))
         .route(&p("/{id}"), get(get_task).post(update_task))
         .route(&p("/{id}/delete"), post(delete_task))
+        .route(&p("/{id}/archive"), post(archive_task))
         .route(&p("/{id}/complete"), post(complete_task))
         .route(&p("/{id}/reopen"), post(reopen_task))
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024))
@@ -170,6 +172,11 @@ async fn reorder_tasks(State(s): St, u: AuthUser, Body(order): Body<TaskOrder>) 
 async fn delete_completed(State(s): St, u: AuthUser, Body(order): Body<TaskOrder>) -> ApiResult<Json<Value>> {
     let deleted = write(&s, &u, move |c| ops::delete_completed(c, &Ctx::server(), &order.ids)).await?;
     Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn archive_completed(State(s): St, u: AuthUser, Body(order): Body<TaskOrder>) -> ApiResult<Json<Value>> {
+    let archived = write(&s, &u, move |c| ops::archive_completed(c, &Ctx::server(), &order.ids)).await?;
+    Ok(Json(json!({ "archived": archived })))
 }
 
 async fn reorder_projects(State(s): St, u: AuthUser, Body(order): Body<ProjectOrder>) -> ApiResult<Json<Vec<Project>>> {
@@ -305,6 +312,11 @@ async fn reopen_task(State(s): St, u: AuthUser, Path(id): Path<String>) -> ApiRe
 
 async fn delete_task(State(s): St, u: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     write(&s, &u, move |c| ops::delete_task(c, &Ctx::server(), &id)).await?;
+    Ok(ok())
+}
+
+async fn archive_task(State(s): St, u: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    write(&s, &u, move |c| ops::archive_task(c, &Ctx::server(), &id)).await?;
     Ok(ok())
 }
 

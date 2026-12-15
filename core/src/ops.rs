@@ -675,7 +675,26 @@ pub fn reorder_tasks(conn: &Connection, ctx: &Ctx, ids: &[String]) -> Result<Vec
 }
 
 /// Its subtasks go with it. A subtask's time leaves its task's total.
+/// Deletes a task and its subtasks together with their ticks, so they leave
+/// Reporting and Karma too.
 pub fn delete_task(conn: &Connection, ctx: &Ctx, id: &str) -> Result<()> {
+    get_task(conn, id)?;
+    let ticks = live_ids(
+        conn,
+        "task_completions",
+        "task_id = ?1 OR task_id IN (SELECT id FROM tasks WHERE parent_id = ?1)",
+        &[&id],
+    )?;
+    archive_task(conn, ctx, id)?;
+    for tick in ticks {
+        tombstone(conn, ctx, "task_completions", &tick)?;
+    }
+    Ok(())
+}
+
+/// Archives a task: it and its subtasks leave every list, but their ticks stay,
+/// so Reporting (under the task's title) and Karma keep them.
+pub fn archive_task(conn: &Connection, ctx: &Ctx, id: &str) -> Result<()> {
     let task = get_task(conn, id)?;
     tombstone(conn, ctx, "tasks", id)?;
     for sub in live_ids(conn, "tasks", "parent_id = ?1", &[&id])? {
@@ -687,14 +706,29 @@ pub fn delete_task(conn: &Connection, ctx: &Ctx, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Deletes the given tasks, but only ones that are done; open ones are skipped.
-/// Returns how many were deleted.
+/// Deletes the given tasks (with their ticks, as [`delete_task`]), but only ones
+/// that are done; open ones are skipped. Returns how many were deleted.
 pub fn delete_completed(conn: &Connection, ctx: &Ctx, ids: &[String]) -> Result<usize> {
+    each_completed(conn, ctx, ids, delete_task)
+}
+
+/// Archives the given tasks (their ticks stay, as [`archive_task`]), but only
+/// ones that are done; open ones are skipped. Returns how many were archived.
+pub fn archive_completed(conn: &Connection, ctx: &Ctx, ids: &[String]) -> Result<usize> {
+    each_completed(conn, ctx, ids, archive_task)
+}
+
+fn each_completed(
+    conn: &Connection,
+    ctx: &Ctx,
+    ids: &[String],
+    op: fn(&Connection, &Ctx, &str) -> Result<()>,
+) -> Result<usize> {
     let mut n = 0;
     for id in ids {
         match get_task(conn, id) {
             Ok(t) if t.completed_at.is_some() => {
-                delete_task(conn, ctx, id)?;
+                op(conn, ctx, id)?;
                 n += 1;
             }
             _ => {}
@@ -1064,7 +1098,8 @@ pub fn report(conn: &Connection, q: &ReportQuery) -> Result<Report> {
     }
     page_args.push(SqlValue::Integer(limit + 1));
     let sql = format!(
-        "SELECT {TASK_COLS}, c.id, c.completed_at, date(c.completed_at, ?3) {from}
+        "SELECT {TASK_COLS}, c.id, c.completed_at, date(c.completed_at, ?3),
+                CASE WHEN t.id IS NULL THEN (SELECT d.title FROM tasks d WHERE d.id = c.task_id) END {from}
          WHERE {page_filter} ORDER BY c.completed_at DESC, c.id DESC LIMIT ?{}",
         page_args.len()
     );
@@ -1075,7 +1110,7 @@ pub fn report(conn: &Connection, q: &ReportQuery) -> Result<Report> {
                 Some(_) => Some(task_row(r)?),
                 None => None,
             };
-            Ok(ReportItem { id: r.get(17)?, completed_at: r.get(18)?, day: r.get(19)?, task })
+            Ok(ReportItem { id: r.get(17)?, completed_at: r.get(18)?, day: r.get(19)?, task, deleted_title: r.get(20)? })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let next = if items.len() as i64 > limit {

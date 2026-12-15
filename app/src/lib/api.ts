@@ -84,7 +84,7 @@ export interface TaskReportQuery {
 	utc_offset: number;
 }
 /** One tick: `day` is its local day, `task` null when the task was deleted. */
-export interface TaskReportItem { id: string; completed_at: string; day: string; task: Task | null }
+export interface TaskReportItem { id: string; completed_at: string; day: string; task: Task | null; /** A deleted task's title, as typed. */ deleted_title?: string | null }
 /** Ticks newest first; `days` counts every matching tick of the days they fall on. */
 export interface TaskReport { items: TaskReportItem[]; days: { day: string; count: number }[]; next: string | null }
 

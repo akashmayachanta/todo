@@ -1,23 +1,27 @@
 # Building and testing
 
-This file covers three builds:
+This file covers four builds:
 
-1. **The server.** The apps need one to sign in and sync.
+1. **The server on Windows.** The apps need one to sign in and sync.
 2. **The Windows app.** Builds natively on Windows.
 3. **The Android APK.** Builds inside WSL2 (Ubuntu), so Windows admin rights aren't needed.
+4. **The server on Linux.** For running it in a Linux VM (Ubuntu), started when you need it.
+
+The build scripts are in `scripts/`.
 
 The README explains how the app works. This file is just the steps.
 
-**After the one-time setup**, two scripts handle each rebuild:
+**After the one-time setup**, these scripts handle each rebuild:
 
 | Build | Run | Output |
 |---|---|---|
 | Try the app (dev mode) | `run-app.bat`, or `run-app.bat --server` to start the server too | Opens the app with live UI reload; nothing to install. Rust changes need a restart (`--watch` rebuilds on save, but can run a half-written migration) |
-| Server | `build-server.bat` | `target\release\tasks-server.exe` |
-| Windows exe | `build-windows.bat` (double-click, or run it from PowerShell); add `nsis` for the installer too | `target\release\tasks-app.exe`, with `nsis`: `target\release\bundle\nsis\*-setup.exe` |
-| Android APK | In Ubuntu: `bash /mnt/c/Drive/Vault/todo/build-android.sh` | `target\apk\tasks.apk` |
+| Server (Windows) | `scripts\build-server.bat` | `target\release\tasks-server.exe` |
+| Server (Linux) | In the VM: `bash scripts/build-server-linux.sh`, then `bash scripts/install-server-linux.sh` | `target/release/tasks-server`, installed to `~/tasks-server` |
+| Windows exe | `scripts\build-windows.bat` (double-click, or run it from PowerShell); add `nsis` for the installer too | `target\release\tasks-app.exe`, with `nsis`: `target\release\bundle\nsis\*-setup.exe` |
+| Android APK | In Ubuntu: `bash /mnt/c/Drive/Vault/todo/scripts/build-android.sh` | `target\apk\tasks.apk` |
 
-`build-android.sh` copies the latest code into `~/GIT/todo`, builds there, and copies the APK back into the Windows repo.
+`scripts/build-android.sh` copies the latest code into `~/GIT/todo`, builds there, and copies the APK back into the Windows repo.
 
 ---
 
@@ -36,7 +40,7 @@ Check it:
 curl http://localhost:8050/tasks-api/health
 ```
 
-`build-server.bat` also builds the browser UI (`npm run build:web` in `app/`) into
+`scripts\build-server.bat` also builds the browser UI (`npm run build:web` in `app/`) into
 `target\release\web`. Open `http://<pc-ip>:8050/tasks-app/` from any browser on the
 network and sign in. See README, "In a browser".
 
@@ -238,7 +242,7 @@ npm run android:build
 
 This builds for arm64 only, which is much faster than building all four CPU targets and covers
 nearly every modern phone. For an APK that also runs on 32-bit phones and x86 emulators, use
-`npm run android:build:all` instead. `build-android.sh` uses the arm64 build.
+`npm run android:build:all` instead. `scripts/build-android.sh` uses the arm64 build.
 
 The APK is at the path below. Its name says `universal` even for an arm64-only build:
 
@@ -298,6 +302,99 @@ Don't use the Android emulator under WSL; it runs poorly there. Use a real phone
 - [ ] Turn on airplane mode and add a task. The chip shows *offline*. Turn airplane mode off and the task syncs.
 - [ ] Set a reminder 2 minutes ahead and close the app. The notification still arrives. Tapping it opens the task.
 - [ ] If reminders arrive late on Android 12+, go to Settings → Apps → Tasks → **Alarms & reminders** → allow.
+
+---
+
+## 4. Server on Linux (Ubuntu VM)
+
+The server builds and runs natively on Linux, as your own user, with no service and no
+sudo. You start it when you need it, and Ctrl+C stops it. It has no tray icon there and
+logs to the terminal. Tested with rustup 1.29.3 and rustc 1.100.1.
+
+### 4.1 One-time setup
+
+In the VM:
+
+```bash
+# A C toolchain (rusqlite compiles SQLite), git, curl
+sudo apt update
+sudo apt install -y build-essential git curl
+
+# Rust
+curl https://sh.rustup.rs -sSf | sh -s -- -y
+source ~/.cargo/env
+
+# Node.js through nvm, for the browser UI
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+source ~/.bashrc
+nvm install --lts
+```
+
+Then put a copy of the repo in the VM, for example at `~/todo`: `git clone` it, or copy it
+over without `node_modules`, `target` and `data`. Build from the VM's own disk, not from
+a shared folder: Cargo and npm are slow across one, and `app/node_modules` from Windows
+holds Windows binaries.
+
+### 4.2 Build and install
+
+```bash
+cd ~/todo
+bash scripts/build-server-linux.sh
+bash scripts/install-server-linux.sh
+```
+
+The install script puts `tasks-server` and `web/` in `~/tasks-server` (set `TASKS_DIR`
+for another folder). The first time, it copies `.env.example` to `~/tasks-server/.env`;
+after that it keeps `.env` and `data/`. For each update, pull or copy the new code, run
+both lines again, then restart the server if it's running.
+
+### 4.3 Run it
+
+```bash
+~/tasks-server/tasks-server        # Ctrl+C stops it
+```
+
+It reads `~/tasks-server/.env` and keeps its data in `~/tasks-server/data/`, from
+whatever folder you start it in. Check it from another terminal:
+
+```bash
+curl http://localhost:8050/tasks-api/health
+```
+
+To keep it running after you close the terminal or SSH session, start it inside `tmux`
+(`sudo apt install tmux`): run `tmux new -s tasks`, start the server, then press
+Ctrl+B, D to leave it running. `tmux attach -t tasks` brings it back.
+
+### 4.4 Reach it from other machines
+
+Point the apps at `http://<vm-ip>:8050`. If the VM's network is NAT, forward port 8050 to
+it in the hypervisor, or use bridged networking. If `ufw` is on, open the port:
+
+```bash
+sudo ufw allow 8050/tcp
+```
+
+The phone still needs HTTPS: run the tunnel (`ngrok http 8050`) in the VM.
+
+### 4.5 Move the data from the Windows server
+
+The `.db` files work the same on Linux. Copy them with the `-wal` files, which hold the
+latest changes.
+
+1. Use **Exit** on the Windows server's tray icon, and stop the Linux one if it's running.
+2. Copy every `*.db*` file from the Windows server's `data\` folder into `~/tasks-server/data/`.
+3. Start the Linux server.
+
+Devices stay signed in: their tokens are in `accounts.db`. Change each app's server address
+in Settings. Don't run both servers again afterwards, or each gets different edits.
+
+### 4.6 Day to day
+
+| Task | Command |
+|---|---|
+| Change settings | Edit `~/tasks-server/.env`, then restart the server |
+| Reset a password | `~/tasks-server/tasks-server reset-password` (safe while it runs) |
+| Offer app updates | Copy `tasks-app.exe`, `tasks.apk` and their `.version` files into `~/tasks-server/`. `copy-release.bat` only fills the Windows server's folder |
 
 ---
 

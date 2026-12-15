@@ -245,6 +245,8 @@ pub fn run() {
             commands::tasks_reopen,
             commands::tasks_delete,
             commands::tasks_delete_completed,
+            commands::tasks_archive,
+            commands::tasks_archive_completed,
             commands::tasks_reorder,
             commands::app_status,
             commands::app_sign_in,

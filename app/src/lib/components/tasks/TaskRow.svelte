@@ -26,7 +26,7 @@
 	 */
 	let {
 		task, parent = null, owner = null, subtasksOf, nested = false, subtaskFilter = null, showDoneSubtasks = false, showNote = true, place = null, fields = null, now,
-		editingId = null, editor, sort = null, compact = false, ontoggle, onopen, onedit, onmove = null, onduplicate = null, onpin = null, ondelete,
+		editingId = null, editor, sort = null, compact = false, ontoggle, onopen, onedit, onmove = null, onduplicate = null, onpin = null, onarchive = null, ondelete,
 		selectedIds = null, onselect = null, ondragstart = null, ondragend = null,
 	}: {
 		task: Task;
@@ -60,6 +60,8 @@
 		onduplicate?: ((task: Task) => void) | null;
 		/** Pins it to the desktop; null where there are no pins (Android). */
 		onpin?: ((task: Task) => void) | null;
+		/** Archives a done task: it leaves the lists, its ticks stay in Reporting and Karma. */
+		onarchive?: ((task: Task) => void) | null;
 		ondelete?: (task: Task) => void;
 		/** The tasks picked with Ctrl/Shift+click; a picked row is highlighted. */
 		selectedIds?: ReadonlySet<string> | null;
@@ -110,10 +112,12 @@
 		...(onmove && !task.parent_id ? [{ id: 'move', label: 'Move to…' }] : []),
 		...(onduplicate ? [{ id: 'duplicate', label: 'Duplicate' }] : []),
 		...(onpin ? [{ id: 'pin', label: 'Pin to desktop' }] : []),
+		...(onarchive && task.completed_at ? [{ id: 'archive', label: 'Archive', archive: true }] : []),
 		{ id: 'delete', label: 'Delete', danger: true },
 	]);
 
 	function onMenu(id: string) {
+		if (id === 'archive') return onarchive?.(task);
 		if (id === 'edit') onedit?.(task);
 		else if (id === 'move') onmove?.(task);
 		else if (id === 'duplicate') onduplicate?.(task);
@@ -248,7 +252,7 @@
 	{#if nested && shownSubtasks.length && !collapsed}
 		<div class="task-subtasks">
 			{#each shownSubtasks as sub (sub.id)}
-				<TaskRow task={sub} owner={task} {subtasksOf} {showNote} {fields} {now} {editingId} {editor} {sort} {compact} {ontoggle} {onopen} {onedit} {onmove} {onduplicate} {onpin} {ondelete} {selectedIds} {onselect} />
+				<TaskRow task={sub} owner={task} {subtasksOf} {showNote} {fields} {now} {editingId} {editor} {sort} {compact} {ontoggle} {onopen} {onedit} {onmove} {onduplicate} {onpin} {onarchive} {ondelete} {selectedIds} {onselect} />
 			{/each}
 		</div>
 	{/if}

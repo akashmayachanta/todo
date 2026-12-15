@@ -5,6 +5,8 @@ export interface ConfirmOptions {
 	confirmLabel?: string;
 	cancelLabel?: string;
 	danger?: boolean;
+	/** Amber confirm button, for archiving. Wins over `danger`. */
+	archive?: boolean;
 }
 
 interface ConfirmState extends ConfirmOptions {
@@ -20,6 +22,7 @@ const DEFAULT_STATE: ConfirmState = {
 	confirmLabel: 'Delete',
 	cancelLabel: 'Cancel',
 	danger: true,
+	archive: false,
 	resolve: null,
 };
 

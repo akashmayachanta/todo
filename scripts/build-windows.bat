@@ -1,7 +1,7 @@
 @echo off
 rem Builds the Windows app: target\release\tasks-app.exe.
-rem   build-windows.bat          just the exe (no installer), the quick one
-rem   build-windows.bat nsis     the exe and the NSIS installer in target\release\bundle\nsis\
+rem   scripts\build-windows.bat          just the exe (no installer), the quick one
+rem   scripts\build-windows.bat nsis     the exe and the NSIS installer in target\release\bundle\nsis\
 rem The MSI is never built: WiX is slow, and it usually needs admin to install.
 rem app\scripts\bump-version.mjs picks the version: the Android build's when it is
 rem newer than the last Windows one, else one higher. It is written to
@@ -12,7 +12,8 @@ setlocal
 set "BUNDLE=--no-bundle"
 if /i "%~1"=="nsis" set "BUNDLE=--bundles nsis"
 if /i "%~1"=="--nsis" set "BUNDLE=--bundles nsis"
-cd /d "%~dp0app" || exit /b 1
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
+cd /d "%ROOT%\app" || exit /b 1
 
 rem npm install only when node_modules is missing or package.json /
 rem package-lock.json changed since the last install (copies kept in node_modules).
@@ -29,12 +30,12 @@ copy /y package-lock.json "%STAMP%-package-lock.json" >nul
 :npm_done
 
 set "VERSION="
-for /f "delims=" %%v in ('node scripts\bump-version.mjs "%~dp0target\release\tasks-app.exe.version"') do set "VERSION=%%v"
+for /f "delims=" %%v in ('node scripts\bump-version.mjs "%ROOT%\target\release\tasks-app.exe.version"') do set "VERSION=%%v"
 if not defined VERSION exit /b 1
 call npm run tauri build -- %BUNDLE% || exit /b 1
->"%~dp0target\release\tasks-app.exe.version" echo %VERSION%
+>"%ROOT%\target\release\tasks-app.exe.version" echo %VERSION%
 
 echo.
 echo Done: version %VERSION%
-echo   exe:       %~dp0target\release\tasks-app.exe
-if not "%BUNDLE%"=="--no-bundle" echo   installer: %~dp0target\release\bundle\nsis\
+echo   exe:       %ROOT%\target\release\tasks-app.exe
+if not "%BUNDLE%"=="--no-bundle" echo   installer: %ROOT%\target\release\bundle\nsis\

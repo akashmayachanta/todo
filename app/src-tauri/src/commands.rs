@@ -190,6 +190,16 @@ pub fn tasks_delete(st: St, id: String) -> Res<Ok> {
 }
 
 #[tauri::command]
+pub fn tasks_archive(st: St, id: String) -> Res<Ok> {
+    db(&st, true, |c, x| ops::archive_task(c, x, &id)).map(|_| OK)
+}
+
+#[tauri::command]
+pub fn tasks_archive_completed(st: St, ids: Vec<String>) -> Res<usize> {
+    db(&st, true, |c, x| ops::archive_completed(c, x, &ids))
+}
+
+#[tauri::command]
 pub fn tasks_delete_completed(st: St, ids: Vec<String>) -> Res<usize> {
     db(&st, true, |c, x| ops::delete_completed(c, x, &ids))
 }

@@ -54,7 +54,7 @@
 						<button
 							type="button"
 							onclick={confirmAction}
-							class="btn {$confirmStore.danger ? 'border border-[var(--color-danger)] bg-[var(--color-danger)] text-[var(--color-status-ink)] hover:opacity-90 active:translate-y-px' : 'btn-primary'}"
+							class="btn {$confirmStore.archive ? 'border border-[var(--color-warning)] bg-[var(--color-warning)] text-[var(--color-status-ink)] hover:opacity-90 active:translate-y-px' : $confirmStore.danger ?'border border-[var(--color-danger)] bg-[var(--color-danger)] text-[var(--color-status-ink)] hover:opacity-90 active:translate-y-px' : 'btn-primary'}"
 						>
 							{$confirmStore.confirmLabel}
 						</button>

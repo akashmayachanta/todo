@@ -9,7 +9,7 @@ license.workspace = true
 # The _lib suffix keeps the lib apart from the bin on Windows (cargo#8519).
 name = "tasks_app_lib"
 # rlib only, for the Windows exe: a cdylib here makes every Windows build link
-# an unused tasks_app_lib.dll. Android needs the cdylib, so build-android.sh
+# an unused tasks_app_lib.dll. Android needs the cdylib, so scripts/build-android.sh
 # adds it in the Linux copy; keep this line exactly as it is, or update that
 # script too. Add "staticlib" for iOS; it made a 237 MB .lib on every Windows build.
 crate-type = ["rlib"]

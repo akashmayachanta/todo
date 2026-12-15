@@ -4,7 +4,7 @@ rem and tasks.apk to the folder the server runs from. Only these and their .vers
 rem .env and data\ there are left alone. A file whose size and timestamp match the
 rem copy already there is skipped.
 rem
-rem Build first with build-windows.bat, build-server.bat and build-android.sh.
+rem Build first with scripts\build-windows.bat, scripts\build-server.bat and scripts/build-android.sh.
 rem Windows won't replace a running exe, so an exe that changed and is running
 rem from that folder is stopped, replaced and started again.
 rem
@@ -88,7 +88,7 @@ if exist "%~1\%~2.version" (
 exit /b 0
 
 rem Mirrors the browser UI (target\release\web, from npm run build:web or
-rem build-server.bat) to %TO%\web,
+rem scripts\build-server.bat) to %TO%\web,
 rem where the server serves it at /tasks-app/. /mir also removes the last build's
 rem old files there; it only touches the web folder. The server reads the files on
 rem each request, so it doesn't need a restart unless the folder is new.

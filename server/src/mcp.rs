@@ -449,7 +449,7 @@ fn delete_task_def() -> Value {
     json!({
         "name": "delete_task",
         "title": "Delete a task",
-        "description": "Deletes a task and its subtasks from all the user's devices. Prefer complete_task for work that is done.",
+        "description": "Deletes a task and its subtasks from all the user's devices, with their completion history (Reporting and Karma). Prefer complete_task for work that is done.",
         "inputSchema": { "type": "object", "properties": { "id": id_prop() }, "required": ["id"] },
         "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false },
     })

@@ -485,7 +485,7 @@ fn the_report_pages_newest_first_and_counts_whole_days() {
         )
         .unwrap();
     }
-    ops::delete_task(&conn, &ctx, &gone.id).unwrap();
+    ops::archive_task(&conn, &ctx, &gone.id).unwrap();
     let q = |before: Option<String>, project: Option<&str>| tasks_core::ReportQuery {
         since: "2000-01-01T00:00:00Z".into(),
         project: project.map(str::to_string),
@@ -503,8 +503,9 @@ fn the_report_pages_newest_first_and_counts_whole_days() {
     let second = ops::report(&conn, &q(first.next.clone(), None)).unwrap();
     let ids: Vec<_> = second.items.iter().map(|i| i.id.as_str()).collect();
     assert_eq!(ids, ["c3", "c2"]);
-    // The deleted task's tick stays, without its task.
+    // The archived task's tick stays, without its task but with its title.
     assert!(second.items[0].task.is_none());
+    assert_eq!(second.items[0].deleted_title.as_deref(), Some("Gone"));
     // The whole day is counted, though this page holds two of its three.
     assert_eq!(second.days.iter().map(|d| (d.day.as_str(), d.count)).collect::<Vec<_>>(), [("2026-11-02", 3)]);
 
@@ -646,4 +647,25 @@ fn a_task_without_timed_subtasks_sets_its_own_duration() {
     let parent = task(&conn, &ctx, json!({ "title": "Plan" }));
     ops::create_task(&conn, &ctx, from(json!({ "title": "Outline", "parent_id": parent.id }))).unwrap();
     assert_eq!(set_minutes(&conn, &ctx, &parent.id, Some(25)).duration_minutes, Some(25));
+}
+
+#[test]
+fn archiving_keeps_the_ticks_and_deleting_takes_them() {
+    let (conn, ctx) = setup();
+    let kept = task(&conn, &ctx, json!({ "title": "Kept" }));
+    let parent = task(&conn, &ctx, json!({ "title": "Parent" }));
+    let sub = ops::create_task(&conn, &ctx, subtask_in(&parent.id, "Sub")).unwrap();
+    ops::complete_task(&conn, &ctx, &kept.id, day("2026-11-05")).unwrap();
+    ops::complete_task(&conn, &ctx, &sub.id, day("2026-11-05")).unwrap();
+    let total = || ops::list_completions(&conn, "2000-01-01T00:00:00Z").unwrap().total;
+    assert_eq!(total(), 2);
+
+    assert_eq!(ops::archive_completed(&conn, &ctx, &[kept.id.clone(), parent.id.clone()]).unwrap(), 1);
+    assert!(ops::get_task(&conn, &kept.id).is_err());
+    assert_eq!(total(), 2);
+
+    // Deleting the open parent takes its done subtask's tick with it.
+    ops::delete_task(&conn, &ctx, &parent.id).unwrap();
+    assert!(ops::get_task(&conn, &sub.id).is_err());
+    assert_eq!(total(), 1);
 }

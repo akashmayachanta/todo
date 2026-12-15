@@ -27,7 +27,7 @@
 	 * "/Section", "every monday", "!30m" typed into them set those fields. The arrows in
 	 * the head (or k / j) step to the previous and next task of the view.
 	 */
-	let { task, parent = null, siblings = [], subtasks, showDoneSubtasks = true, projects, sections, onprev = null, onnext = null, sort = null, onpin = null, onduplicate = null, onpatch, ontoggle, onaddsubtask, onopen, ondelete, onclose, onplace = null }: {
+	let { task, parent = null, siblings = [], subtasks, showDoneSubtasks = true, projects, sections, onprev = null, onnext = null, sort = null, onpin = null, onduplicate = null, onpatch, ontoggle, onaddsubtask, onopen, onarchive = null, ondelete, onclose, onplace = null }: {
 		task: Task;
 		/** The task this is a subtask of. */
 		parent?: Task | null;
@@ -50,6 +50,8 @@
 		ontoggle: (task: Task) => void;
 		onaddsubtask: (parent: Task, data: Omit<TaskIn, 'parent_id' | 'project_id' | 'section_id'>) => Promise<void>;
 		onopen: (task: Task) => void;
+		/** Archives a done task: it leaves the lists, its ticks stay in Reporting and Karma. */
+		onarchive?: ((task: Task) => void) | null;
 		ondelete: (task: Task) => void;
 		onclose: () => void;
 		/** A breadcrumb was clicked: go to the task's project (or the Inbox), or its section. */
@@ -392,6 +394,7 @@
 
 	function onMenu(id: string) {
 		if (id === 'delete') ondelete(task);
+		else if (id === 'archive') onarchive?.(task);
 		else if (id === 'pin') onpin?.(task);
 		else if (id === 'duplicate') onduplicate?.(task);
 		else if (id === 'copy') {
@@ -400,17 +403,21 @@
 	}
 
 	/** A subtask's "⋯" menu: the actions its row has in the lists. Edit edits it in its row. */
-	let subMenuItems = $derived([
-		{ id: 'edit', label: 'Edit' },
-		...(onduplicate ? [{ id: 'duplicate', label: 'Duplicate' }] : []),
-		...(onpin ? [{ id: 'pin', label: 'Pin to desktop' }] : []),
-		{ id: 'delete', label: 'Delete', danger: true },
-	]);
+	function subMenuItems(sub: Task) {
+		return [
+			{ id: 'edit', label: 'Edit' },
+			...(onduplicate ? [{ id: 'duplicate', label: 'Duplicate' }] : []),
+			...(onpin ? [{ id: 'pin', label: 'Pin to desktop' }] : []),
+			...(onarchive && sub.completed_at ? [{ id: 'archive', label: 'Archive', archive: true }] : []),
+			{ id: 'delete', label: 'Delete', danger: true },
+		];
+	}
 
 	function onSubMenu(sub: Task, id: string) {
 		if (id === 'edit') editingSubId = sub.id;
 		else if (id === 'duplicate') onduplicate?.(sub);
 		else if (id === 'pin') onpin?.(sub);
+		else if (id === 'archive') onarchive?.(sub);
 		else if (id === 'delete') ondelete(sub);
 	}
 
@@ -460,6 +467,7 @@
 						{ id: 'copy', label: 'Copy link to task' },
 						...(onduplicate ? [{ id: 'duplicate', label: 'Duplicate' }] : []),
 						...(onpin ? [{ id: 'pin', label: 'Pin to desktop' }] : []),
+						...(onarchive && task.completed_at ? [{ id: 'archive', label: 'Archive task', archive: true }] : []),
 						{ id: 'delete', label: 'Delete task', danger: true },
 					]}
 					onselect={onMenu}
@@ -635,7 +643,7 @@
 									class="task-actions"
 									triggerClass="tasks-icon-btn"
 									ariaLabel="Actions for {subName}"
-									items={subMenuItems}
+									items={subMenuItems(sub)}
 									onselect={(id) => onSubMenu(sub, id)}
 								>
 									{#snippet icon()}

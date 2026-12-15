@@ -118,6 +118,9 @@ pub struct ReportItem {
     pub day: String,
     /// None when the task was deleted.
     pub task: Option<Task>,
+    /// A deleted task's title, as typed, from its tombstone; None while the task is live.
+    #[serde(default)]
+    pub deleted_title: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

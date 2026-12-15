@@ -1,5 +1,5 @@
 // Before an Android build: copies src-tauri/icons/android into the generated Android
-// project. That project isn't synced from the Windows repo (see build-android.sh) and
+// project. That project isn't synced from the Windows repo (see scripts/build-android.sh) and
 // `tauri android init` writes its own default icons, so this is what puts ours in the
 // APK. Does nothing before `android:init`. Safe to run again.
 import { cpSync, existsSync } from 'node:fs';

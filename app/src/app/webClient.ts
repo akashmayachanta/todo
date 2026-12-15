@@ -149,6 +149,8 @@ export const webTasksClient: TasksClient = {
 	reopen: (id) => post(`/${enc(id)}/reopen`),
 	delete: (id) => post(`/${enc(id)}/delete`).then(done),
 	deleteCompleted: (ids) => post<{ deleted: number }>('/delete-completed', { ids }).then((r) => r.deleted),
+	archive: (id) => post(`/${enc(id)}/archive`).then(done),
+	archiveCompleted: (ids) => post<{ archived: number }>('/archive-completed', { ids }).then((r) => r.archived),
 	reorder: (ids) => post('/reorder', { ids }),
 };
 

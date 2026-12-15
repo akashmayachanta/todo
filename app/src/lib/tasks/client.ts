@@ -58,10 +58,14 @@ export interface TasksClient {
 	complete(id: string): Promise<Task>;
 	/** Unticks a done task; a subtask's time returns to its task's total. */
 	reopen(id: string): Promise<Task>;
-	/** Its subtasks go with it. */
+	/** Its subtasks go with it, and their ticks: they leave Reporting and Karma. */
 	delete(id: string): Promise<void>;
-	/** Deletes the done ones among these ids (with their subtasks); returns how many. */
+	/** Like delete, but the ticks stay in Reporting and Karma. */
+	archive(id: string): Promise<void>;
+	/** Deletes the done ones among these ids (with their subtasks and ticks); returns how many. */
 	deleteCompleted(ids: string[]): Promise<number>;
+	/** Archives the done ones among these ids (with their subtasks); returns how many. */
+	archiveCompleted(ids: string[]): Promise<number>;
 	/** Sibling tasks in the new order; returns them in that order. */
 	reorder(ids: string[]): Promise<Task[]>;
 }

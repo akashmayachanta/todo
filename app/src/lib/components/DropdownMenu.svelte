@@ -6,6 +6,8 @@
 		checked?: boolean;
 		disabled?: boolean;
 		danger?: boolean;
+		/** Amber, for archiving: it removes from the lists but keeps the history. */
+		archive?: boolean;
 		/** An icon from `MENU_ICONS`; defaults to the item's id. */
 		icon?: string;
 	}
@@ -159,6 +161,7 @@
 						role="menuitem"
 						class="dd-item"
 						class:dd-item-danger={item.danger}
+						class:dd-item-archive={item.archive}
 						disabled={item.disabled}
 						onclick={(e) => { e.stopPropagation(); choose(item); }}
 					>

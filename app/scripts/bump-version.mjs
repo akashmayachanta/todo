@@ -1,5 +1,5 @@
-// Picks the version for a build and prints it. build-windows.bat and
-// build-android.sh run it before every build, each passing the file where its own
+// Picks the version for a build and prints it. scripts/build-windows.bat and
+// scripts/build-android.sh run it before every build, each passing the file where its own
 // platform's last successful build wrote its version:
 //   node scripts/bump-version.mjs <path to tasks-app.exe.version or tasks.apk.version>
 //

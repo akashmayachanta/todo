@@ -6,8 +6,8 @@ server keeps them in step. See `README.md` for how it works and `BUILD.md` for s
 
 ## Don't build
 
-Never build anything in this repo. That includes `build-android.sh`,
-`build-windows.bat`, `build-server.bat`, `npm run build`, `npm run android:build`,
+Never build anything in this repo. That includes everything in `scripts/` (`build-android.sh`,
+`build-windows.bat`, `build-server.bat`, `build-server-linux.sh`), `npm run build`, `npm run android:build`,
 `tauri build` and `cargo build`.
 
 The user builds manually and reports any errors. Stop at the code changes and
@@ -34,6 +34,7 @@ list the build commands they need to run.
 | `app/src/routes/widget/` | The desktop's small windows: the quick add popup and pins (`src-tauri/src/widgets.rs`) |
 | `app/src-tauri/` | Tauri 2 Rust side: local DB commands, sync loop (`syncer.rs`), reminders, tray |
 | `app/scripts/` | Node helpers for icons and the Android project |
+| `scripts/` | Build scripts for each platform, and the Linux server's install script |
 
 ## Things that are easy to get wrong
 
@@ -73,7 +74,7 @@ list the build commands they need to run.
 **Icons**
 - Both are green `#14532d`: Windows from `icons-src/icon.svg`, Android from `icons-src/icon-android*`.
   `npm run icons` regenerates both, and re-encodes `icon.icns` even when nothing changed.
-- Android builds use `scripts/android-icons.mjs` to copy the icons in.
+- Android builds use `app/scripts/android-icons.mjs` to copy the icons in.
 
 **Windows' small windows**
 - Each window has its own copy of the tasks. Writes in `tauriClient.ts` emit
@@ -83,11 +84,11 @@ list the build commands they need to run.
 - Creating a window from a sync command deadlocks on Windows, so those commands are async.
 
 **Android**
-- It is built in WSL from a Linux copy at `~/GIT/todo`. `build-android.sh` syncs code there
+- It is built in WSL from a Linux copy at `~/GIT/todo`. `scripts/build-android.sh` syncs code there
   but skips `app/src-tauri/gen/android`, which exists only in that copy, so a change
   meant for that folder must be applied by a script in `app/scripts/`.
 - The app's own Kotlin (reminder alarms, background sync, boot receiver, the
-  `tasks-android` plugin) lives in `app/android/`; `scripts/android-native.mjs`
+  `tasks-android` plugin) lives in `app/android/`; `app/scripts/android-native.mjs`
   copies it in before every Android build. Rust side: `app/src-tauri/src/android.rs`.
 
 **Tools on Windows**

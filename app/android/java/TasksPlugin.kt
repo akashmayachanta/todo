@@ -4,7 +4,8 @@
 // schedules reminders, reports whether Android will deliver them on time, and
 // opens the settings that fix it. A tapped reminder's task goes to Rust from here,
 // and so does what a home screen widget or an app icon shortcut asked for
-// (HomeWidgets.kt). Rust tells the widgets to reload through refreshWidgets.
+// (HomeWidgets.kt). Rust tells the widgets to reload through refreshWidgets,
+// and starts an update's download through downloadUpdate (AppUpdate.kt).
 package dev.tasks.app
 
 import android.app.Activity
@@ -34,6 +35,13 @@ class ScheduleArgs {
 @InvokeArg
 class SettingArgs {
   var kind: String = ""
+}
+
+@InvokeArg
+class UpdateArgs {
+  var url: String = ""
+  var token: String = ""
+  var version: String = ""
 }
 
 @TauriPlugin
@@ -77,6 +85,18 @@ class TasksPlugin(private val activity: Activity) : Plugin(activity) {
     Reminders.setDataDir(activity, args.dataDir)
     Reminders.schedule(activity, args.reminders)
     invoke.resolve()
+  }
+
+  /** Hands the server's APK to DownloadManager (AppUpdate.kt). */
+  @Command
+  fun downloadUpdate(invoke: Invoke) {
+    val args = invoke.parseArgs(UpdateArgs::class.java)
+    try {
+      AppUpdate.download(activity, args.url, args.token, args.version)
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject(e.message ?: e.toString())
+    }
   }
 
   @Command

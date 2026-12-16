@@ -1,5 +1,13 @@
 @reference "tailwindcss";
 
+/* A hidden window pauses every animation (+layout.svelte sets the attribute), so a
+   spinner left running in the tray doesn't repaint all day. */
+:root[data-hidden] *,
+:root[data-hidden] *::before,
+:root[data-hidden] *::after {
+  animation-play-state: paused !important;
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    Cursor defaults
    ───────────────────────────────────────────────────────────────────────── */

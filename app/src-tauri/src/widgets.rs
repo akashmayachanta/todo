@@ -1,7 +1,7 @@
 //! The desktop's extra windows and the taskbar count.
 //!
 //! - The quick add popup (`quick`): frameless, always on top and kept loaded, so
-//!   Alt+N shows it at once without bringing up the main window.
+//!   Ctrl+Space shows it at once without bringing up the main window.
 //! - Pins (`pin-<kind>[-<id>]`): small always-on-top windows showing one list.
 //!   They are remembered in config.json. Closing one unpins it; quitting the app
 //!   doesn't, because a quit doesn't send the close request.
@@ -10,6 +10,9 @@
 //!
 //! Each window loads a route under /widget (app/src/routes/widget). Tauri deadlocks
 //! creating a window from a sync command on Windows, so commands that do are async.
+//!
+//! Memory: every window runs without the GPU process ([`BROWSER_ARGS`]), and a hidden
+//! main window or popup asks WebView2 to keep its memory low ([`hide`], [`show`]).
 
 use std::sync::Arc;
 
@@ -26,9 +29,57 @@ const EVENT_QUICK_OPEN: &str = "tasks://quick-open";
 pub const PIN_STATE: StateFlags = StateFlags::POSITION.union(StateFlags::SIZE);
 pub const UNTRACKED_WINDOWS: &[&str] = &["main", QUICK];
 
+/// Every window's WebView2 arguments: wry's defaults (it drops them once any are given)
+/// plus `--disable-gpu`, which saves the GPU process (~140 MB) for a list of tasks.
+/// Keep it the same as the main window's `additionalBrowserArgs` in tauri.conf.json:
+/// WebView2 refuses windows with different arguments in one data folder.
+#[cfg(windows)]
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu";
+
+/// A window on a /widget route, with the app's WebView2 arguments.
+fn new_window<'a>(app: &'a AppHandle, label: &str, route: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(route.into()));
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args(BROWSER_ARGS);
+    builder
+}
+
+/// Hides a window, and lets WebView2 trim its memory until it's shown again.
+pub fn hide(window: &WebviewWindow) {
+    let _ = window.hide();
+    set_memory_low(window, true);
+}
+
+/// Shows a window hidden with [`hide`], back at its normal memory.
+pub fn show(window: &WebviewWindow) -> tauri::Result<()> {
+    set_memory_low(window, false);
+    window.show()
+}
+
+/// WebView2's memory target: low drops caches and pages memory out, for a hidden
+/// window only. Needs WebView2 Runtime 114 or later; older ones ignore it.
+pub fn set_memory_low(window: &WebviewWindow, low: bool) {
+    #[cfg(windows)]
+    let _ = window.with_webview(move |webview| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows::core::Interface;
+        let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        // SAFETY: COM calls on the webview's own thread, which with_webview runs this on.
+        unsafe {
+            if let Ok(core) = webview.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
+                let _ = core.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
+    #[cfg(not(windows))]
+    let _ = (window, low);
+}
+
 /// Loads the popup, and reopens the saved pins.
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    let window = WebviewWindowBuilder::new(app, QUICK, WebviewUrl::App("widget/quick".into()))
+    let window = new_window(app, QUICK, "widget/quick")
         .title("Add task")
         .inner_size(560.0, 360.0)
         .decorations(false)
@@ -39,16 +90,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .resizable(false)
         .visible(false)
         .build()?;
-    let hide = window.clone();
+    set_memory_low(&window, true);
+    let popup = window.clone();
     window.on_window_event(move |event| {
         match event {
-            WindowEvent::Focused(false) => {
-                let _ = hide.hide();
-            }
+            WindowEvent::Focused(false) => hide(&popup),
             // It's kept for next time; Alt+F4 only hides it.
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
-                let _ = hide.hide();
+                hide(&popup);
             }
             _ => {}
         }
@@ -66,7 +116,7 @@ fn signed_in_and_synced(app: &AppHandle) -> bool {
     has_server && st.token().is_some() && crate::syncer::is_ready(&st)
 }
 
-/// Alt+N and the tray's Quick add. Only the popup comes up, unless the main window
+/// Ctrl+Space and the tray's Quick add. Only the popup comes up, unless the main window
 /// is in front (its own dialog knows which project you're in) or the app can't add
 /// a task yet (the main window shows why).
 pub fn quick_add(app: &AppHandle) {
@@ -89,7 +139,7 @@ pub fn quick_add(app: &AppHandle) {
         return;
     }
     center_on_cursor_monitor(app, &window);
-    let _ = window.show();
+    let _ = show(&window);
     let _ = window.set_focus();
     let _ = app.emit(EVENT_QUICK_OPEN, ());
 }
@@ -120,7 +170,7 @@ fn open_pin_window(app: &AppHandle, pin: &Pin, focus: bool) -> tauri::Result<()>
         return window.set_focus();
     }
     // The page reads which list it shows from the window's label.
-    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("widget/pin".into()))
+    let window = new_window(app, &label, "widget/pin")
         .title("Tasks")
         .inner_size(320.0, 440.0)
         .min_inner_size(240.0, 180.0)
@@ -191,7 +241,7 @@ fn open_timer_window(app: &AppHandle, focus: bool) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(TIMER) {
         return window.show();
     }
-    let window = WebviewWindowBuilder::new(app, TIMER, WebviewUrl::App("widget/timer".into()))
+    let window = new_window(app, TIMER, "widget/timer")
         .title("Focus timer")
         .inner_size(320.0, 160.0)
         .min_inner_size(240.0, 90.0)
@@ -261,7 +311,7 @@ pub fn close_windows(app: &AppHandle) {
         if label.starts_with("pin-") || label == TIMER {
             let _ = window.destroy();
         } else if label == QUICK {
-            let _ = window.hide();
+            hide(&window);
         }
     }
 }

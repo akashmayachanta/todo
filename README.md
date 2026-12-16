@@ -287,7 +287,7 @@ On Windows the app also has:
 
 - **A tray icon.** Its menu has Open, Quick add, Sync now, Start at login and
   Quit. Closing the window hides it to the tray.
-- **A quick add popup.** `Alt+N` from any app shows a small window on its own,
+- **A quick add popup.** `Ctrl+Space` from any app shows a small window on its own,
   without bringing up the main window. If the main window is in front, its own
   dialog opens instead, because it knows which project you're in.
 - **Pins.** The pin button in a page's header, "Pin to desktop" in a section's menu

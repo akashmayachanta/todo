@@ -5,9 +5,10 @@
 //! - Windows: the running exe can't be overwritten but can be renamed, so it
 //!   becomes tasks-app.exe.old, the download takes its name, and the app starts
 //!   the new one and exits. The .old file goes on the next start.
-//! - Android: no updates. An app that can install APKs needs
-//!   REQUEST_INSTALL_PACKAGES, which makes Play Protect flag a sideloaded app as
-//!   harmful, so the APK is installed by hand (adb or the file).
+//! - Android: the app can't install an APK itself: that needs
+//!   REQUEST_INSTALL_PACKAGES, which made Play Protect flag the app as harmful.
+//!   So Android's DownloadManager fetches it (AppUpdate.kt), and the user taps
+//!   the download's notification to open the installer.
 //!
 //! A build is newer when its version is higher. Each build gets a new version
 //! (scripts/bump-version.mjs), and on Windows a different hash with the same
@@ -16,6 +17,7 @@
 use std::sync::Arc;
 
 use serde::Serialize;
+#[cfg(not(target_os = "android"))]
 use sha2::{Digest, Sha256};
 use tasks_core::client::{Client, Release};
 use tauri::{AppHandle, State};
@@ -45,6 +47,7 @@ pub(crate) fn client(st: &AppState) -> Result<(Client, String), String> {
     Ok((Client::new(server), token))
 }
 
+#[cfg(not(target_os = "android"))]
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -82,9 +85,6 @@ fn is_newer(current: &str, release: &Release) -> bool {
 /// older server without updates) are None too: there's nothing to offer.
 #[tauri::command]
 pub async fn app_update_check(app: AppHandle, st: St<'_>) -> Result<Option<UpdateInfo>, String> {
-    if cfg!(target_os = "android") {
-        return Ok(None);
-    }
     let Ok((client, token)) = client(&st) else { return Ok(None) };
     let Ok(Some(release)) = client.latest_release(&token, PLATFORM).await else { return Ok(None) };
     let current = app.package_info().version.to_string();
@@ -98,7 +98,8 @@ pub async fn app_update_check(app: AppHandle, st: St<'_>) -> Result<Option<Updat
 }
 
 /// Downloads the server's build, checks its hash and installs it. On Windows
-/// the app restarts into it; on Android the system installer opens.
+/// the app restarts into it.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn app_update_install(app: AppHandle, st: St<'_>) -> Result<(), String> {
     let (client, token) = client(&st)?;
@@ -165,7 +166,24 @@ async fn install(app: &AppHandle, _st: &AppState, bytes: Vec<u8>) -> Result<(), 
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 async fn install(_app: &AppHandle, _st: &AppState, _bytes: Vec<u8>) -> Result<(), String> {
-    Err("Updates only install on Windows".into())
+    Err("Updates only install on Windows and Android".into())
+}
+
+/// Starts the server's build downloading in Android's DownloadManager. Android
+/// checks the APK's signature when it installs, and the user starts the install
+/// from the download's notification.
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn app_update_install(app: AppHandle, st: St<'_>) -> Result<(), String> {
+    let (client, token) = client(&st)?;
+    let release = client
+        .latest_release(&token, PLATFORM)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("The server has no update right now")?;
+    let server = lock(&st.config).server.clone().ok_or("This device isn't set up with a server")?;
+    let url = format!("{}?platform={PLATFORM}", server.tasks_url("/app/download"));
+    crate::android::download_update(&app, url, token, release.version).await
 }

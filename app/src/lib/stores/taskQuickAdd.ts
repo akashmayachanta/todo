@@ -1,6 +1,6 @@
 /**
  * The app-wide quick add: a dialog in the root layout that adds a task from any
- * page. Its shortcut (Alt+N unless changed in Settings → Desktop) while the main window
+ * page. Its shortcut (Ctrl+Space unless changed in Settings → Desktop) while the main window
  * has focus, or the Tasks pane's "Add task", opens it. From any other app the shortcut
  * shows the popup instead (routes/widget/quick).
  * The Tasks page tells it where a new task should go by default (the project or
@@ -50,8 +50,8 @@ export function taskAdded(task: Task) {
 	listeners.forEach((fn) => fn(task));
 }
 
-/** The quick add shortcut (Settings → Desktop; Alt+N unless changed, null when off). */
-export const quickAddKeys = writable<string | null>('Alt+N');
+/** The quick add shortcut (Settings → Desktop; Ctrl+Space unless changed, null when off). */
+export const quickAddKeys = writable<string | null>('Control+Space');
 
 /** The quick add shortcut, pressed while the window has focus. */
 export function isQuickAddShortcut(e: KeyboardEvent): boolean {

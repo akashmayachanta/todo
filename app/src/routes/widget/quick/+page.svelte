@@ -17,7 +17,7 @@
 
 	/**
 	 * The quick add popup: its own window, kept loaded and hidden (src-tauri/src/widgets.rs),
-	 * so Alt+N shows it at once from any app without bringing up the main window. Esc,
+	 * so Ctrl+Space shows it at once from any app without bringing up the main window. Esc,
 	 * clicking away or losing focus hides it; after adding, it says where the task went.
 	 * A line starting with `>` goes to a view, project, section or filter in the main window instead.
 	 */

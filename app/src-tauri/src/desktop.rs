@@ -67,7 +67,7 @@ fn is(keys: &Option<String>, pressed: &Shortcut) -> bool {
 fn toggle_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false) {
-            let _ = w.hide();
+            crate::widgets::hide(&w);
             return;
         }
     }

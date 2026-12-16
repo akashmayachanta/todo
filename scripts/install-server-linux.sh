@@ -10,6 +10,8 @@
 # Before an update it backs up the data folder to ~/tasks-server/backups/, since
 # the new build migrates the DBs when it starts and migrations can't be undone.
 # It keeps the newest 5 (set TASKS_KEEP_BACKUPS for another number).
+# If build-android-linux.sh has built an APK, it's offered to the phones as an
+# update too (scripts/offer-apk-linux.sh).
 set -euo pipefail
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -88,6 +90,7 @@ if [ ! -f "$DIR/.env" ]; then
   echo "Created $DIR/.env from .env.example; edit it if needed."
 fi
 chmod 0700 "$DIR/data"
+bash "$ROOT/scripts/offer-apk-linux.sh"
 
 echo
 echo "Done: installed in $DIR"

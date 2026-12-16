@@ -22,8 +22,8 @@ use tauri::Manager;
 
 use state::AppState;
 
-/// Tells the main page to open its own quick add dialog: Alt+N while it's in front.
-/// From anywhere else Alt+N brings up the popup instead (widgets.rs).
+/// Tells the main page to open its own quick add dialog: Ctrl+Space while it's in front.
+/// From anywhere else Ctrl+Space brings up the popup instead (widgets.rs).
 pub const EVENT_QUICK_ADD: &str = "tasks://quick-add";
 /// Android: the widget or an app shortcut asked for a view (app_take_open_view).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -52,7 +52,7 @@ pub(crate) fn show_main(app: &tauri::AppHandle) {
         let _ = w.unminimize();
         // Shown before it's maximized: maximizing a hidden window leaves WebView2 with
         // stale bounds on Windows, so clicks land below what's drawn.
-        let _ = w.show();
+        let _ = widgets::show(&w);
         first_show_maximized(&w);
         let _ = w.set_focus();
     }
@@ -64,7 +64,7 @@ fn desktop_setup(app: &mut tauri::App) -> tauri::Result<()> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri_plugin_autostart::ManagerExt;
 
-    // Settings → Desktop's shortcuts (Alt+N for quick add unless changed), from anywhere.
+    // Settings → Desktop's shortcuts (Ctrl+Space for quick add unless changed), from anywhere.
     match app.handle().plugin(desktop::plugin()) {
         Ok(()) => desktop::register_saved(app.handle()),
         Err(e) => eprintln!("Global shortcuts are not available: {e}"),
@@ -116,14 +116,14 @@ fn desktop_setup(app: &mut tauri::App) -> tauri::Result<()> {
 
     // Closing the window hides it to the tray; reminders and sync keep running.
     if let Some(w) = app.get_webview_window("main") {
-        let hide = w.clone();
+        let main = w.clone();
         w.on_window_event(move |event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
-                let _ = hide.hide();
+                widgets::hide(&main);
             }
             #[cfg(windows)]
-            tauri::WindowEvent::Focused(true) => widgets::restore_taskbar_badge(hide.app_handle()),
+            tauri::WindowEvent::Focused(true) => widgets::restore_taskbar_badge(main.app_handle()),
             _ => {}
         });
     }
@@ -194,6 +194,10 @@ pub fn run() {
                     let _ = w.show();
                     #[cfg(desktop)]
                     first_show_maximized(&w);
+                } else {
+                    // Started in the tray: low memory until it's opened (widgets::show).
+                    #[cfg(desktop)]
+                    widgets::set_memory_low(&w, true);
                 }
             }
 

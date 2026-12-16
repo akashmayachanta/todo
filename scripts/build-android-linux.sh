@@ -4,6 +4,8 @@
 # Uses the shared toolchains: Rust in /opt/rust, Android SDK in /opt/android-sdk, system Node.
 # The NDK is installed per user in ~/android/ndk on the first run (no admin needed).
 # The APK goes to target/apk/tasks.apk, with its version in target/apk/tasks.apk.version.
+# If the server is installed in ~/tasks-server (TASKS_DIR), the APK is offered to the
+# phones from there too (scripts/offer-apk-linux.sh): the app asks to update when it opens.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -119,4 +121,5 @@ echo "$VERSION" > "$ROOT/target/apk/tasks.apk.version"
 
 echo
 echo "Done: $ROOT/target/apk/tasks.apk, version $VERSION"
-echo "Copy it to your phone or PC, then:  adb install -r tasks.apk"
+bash "$ROOT/scripts/offer-apk-linux.sh"
+echo "Or install it by hand:  adb install -r tasks.apk"

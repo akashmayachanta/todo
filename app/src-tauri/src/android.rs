@@ -12,6 +12,7 @@
 //!   `widgetComplete`, and is told to reload by `refresh_widgets`.
 //! - The widget's + and the app icon's "Add task" shortcut call `openQuickAdd`;
 //!   the widget's title and the app icon's Search, Today and Inbox call `openView`.
+//! - An update's APK is downloaded by `downloadUpdate` (AppUpdate.kt).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -115,6 +116,20 @@ pub async fn open_setting(app: &AppHandle, kind: String) -> Result<(), String> {
     let handle = bridge(app).ok_or("The Android bridge isn't loaded")?;
     handle
         .run_mobile_plugin_async::<serde_json::Value>("openSetting", serde_json::json!({ "kind": kind }))
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Hands an update's download to Android's DownloadManager (AppUpdate.kt). The
+/// user installs it from the download's notification.
+pub async fn download_update(app: &AppHandle, url: String, token: String, version: String) -> Result<(), String> {
+    let handle = bridge(app).ok_or("The Android bridge isn't loaded")?;
+    handle
+        .run_mobile_plugin_async::<serde_json::Value>(
+            "downloadUpdate",
+            serde_json::json!({ "url": url, "token": token, "version": version }),
+        )
         .await
         .map(|_| ())
         .map_err(|e| e.to_string())

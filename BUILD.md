@@ -103,7 +103,7 @@ The second path is `CARGO_HOME` on this machine, so change it on any other machi
 - [ ] "Getting your tasks…" finishes, and the sync chip shows *synced*.
 - [ ] Add a task, then edit it and complete it. The chip goes to *syncing*, then back to *synced*.
 - [ ] Close the window. It hides to the tray. Tray → Open brings it back.
-- [ ] **Alt+N** anywhere opens Quick add.
+- [ ] **Ctrl+Space** anywhere opens Quick add.
 - [ ] Set a reminder 1–2 minutes ahead. A Windows toast appears within about 30 s of that time.
 - [ ] Stop the server. The chip shows *server down*. Start it again and the chip returns to *synced*.
 - [ ] Tray → **Start at login**: sign out of Windows and back in. The app starts in the tray.
@@ -399,7 +399,7 @@ in Settings. Don't run both servers again afterwards, or each gets different edi
 |---|---|
 | Change settings | Edit `~/tasks-server/.env`, then `stop.sh` and `start.sh` |
 | Reset a password | `~/tasks-server/tasks-server reset-password` (safe while it runs) |
-| Offer app updates | Copy `tasks-app.exe`, `tasks.apk` and their `.version` files into `~/tasks-server/`. `copy-release.bat` only fills the Windows server's folder |
+| Offer app updates | Phones: `build-android-linux.sh` and `install-server-linux.sh` put `tasks.apk` and `tasks.apk.version` in `~/tasks-server/` (or run `bash scripts/offer-apk-linux.sh`). The app asks when it opens, downloads it, and you tap the download's notification to install. Windows: copy `tasks-app.exe` and `tasks-app.exe.version` there by hand; `copy-release.bat` only fills the Windows server's folder |
 
 ---
 

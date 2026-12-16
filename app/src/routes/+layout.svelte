@@ -43,8 +43,17 @@
 
 	let { children } = $props();
 
+	// A hidden window (the main one in the tray, the popup between uses) pauses its
+	// animations: see `data-hidden` in global.css.
+	onMount(() => {
+		const mark = () => document.documentElement.toggleAttribute('data-hidden', document.hidden);
+		mark();
+		document.addEventListener('visibilitychange', mark);
+		return () => document.removeEventListener('visibilitychange', mark);
+	});
+
 	// The popup and the pins are pages of their own, without the app around them.
-	// Anything that only makes sense once (a tapped task, Alt+N) stays with the main window.
+	// Anything that only makes sense once (a tapped task, Ctrl+Space) stays with the main window.
 	const widget = isTauri && window.location.pathname.startsWith(`${base}/widget`);
 
 	let status = $state<AppStatus | null>(null);
@@ -97,7 +106,7 @@
 	 * The quick add, with what Android's widget or the app icon's "Add task" asked for
 	 * (app_take_quick_add: `{project_id?, section_id?, due?: 'today' | 'tomorrow'}`;
 	 * `project_id: null` is the Inbox),
-	 * else the page's own defaults. `force` opens it even when nothing was asked (Alt+N).
+	 * else the page's own defaults. `force` opens it even when nothing was asked (Ctrl+Space).
 	 */
 	async function takeQuickAdd(force: boolean) {
 		const asked = await call<string | null>('app_take_quick_add').catch(() => null);

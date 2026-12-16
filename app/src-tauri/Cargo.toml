@@ -42,6 +42,9 @@ tauri-plugin-window-state = "2"
 keyring = { version = "3", features = ["windows-native"] }
 
 [target.'cfg(windows)'.dependencies]
+# WebView2's memory target for hidden windows (widgets.rs). Keep it on the version
+# wry uses (Cargo.lock), or its types won't match Tauri's.
+webview2-com = "0.39"
 # Registers the app's toast identity (reminders.rs).
 winreg = "0.56"
 # Writes the Start Menu shortcut toasts take their name and icon from, and shows

@@ -444,7 +444,7 @@ pub fn app_pin_close(window: WebviewWindow) {
 #[tauri::command]
 pub fn app_quick_hide(window: WebviewWindow) {
     #[cfg(desktop)]
-    let _ = window.hide();
+    crate::widgets::hide(&window);
     #[cfg(mobile)]
     let _ = window;
 }

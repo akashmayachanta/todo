@@ -42,7 +42,7 @@ pub struct DesktopPrefs {
 
 impl Default for DesktopPrefs {
     fn default() -> Self {
-        DesktopPrefs { quick_add: Some("Alt+N".into()), show_hide: None, start_minimized: false, focus_timer: false }
+        DesktopPrefs { quick_add: Some("Control+Space".into()), show_hide: None, start_minimized: false, focus_timer: false }
     }
 }
 

@@ -270,6 +270,8 @@ pub fn run() {
             commands::app_set_title_bar,
             commands::app_ask_notification_permission,
             commands::app_set_clock,
+            commands::app_task_progress_get,
+            commands::app_task_progress_set,
             commands::app_desktop_get,
             commands::app_desktop_set,
             commands::app_reminder_health,

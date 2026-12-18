@@ -49,6 +49,7 @@
 		type TaskLayout, type TaskSettings, type TaskView,
 	} from '$lib/components/tasks/shared';
 	import { passiveDue } from '$lib/components/tasks/subtaskTimes';
+	import { clashesOf } from '$lib/components/tasks/clashes';
 	import type { PinTarget } from '$lib/components/tasks/pins';
 	import { setTaskbarCount } from '$shell/taskbar';
 	import { isDesktop, pinToDesktop } from '$shell/widgets';
@@ -208,6 +209,10 @@
 		return passiveDue(task, parent, subtasksOf(parent?.id ?? task.id));
 	}
 
+	/** Open timed tasks whose times overlap, on any date (clashes.ts). */
+	let clashMap = $derived(clashesOf(tasks));
+	const clashOf = (id: string) => clashMap.get(id) ?? [];
+
 	let open = $derived(tasks.filter((t) => !t.completed_at));
 	let topLevel = $derived(open.filter((t) => t.parent_id === null));
 	let dated = $derived(open.filter((t) => t.due_date));
@@ -252,6 +257,22 @@
 		return total;
 	});
 	let minutes = $derived({ ...durationTotals(open, subtasksOf), today: dueMinutes });
+
+	/**
+	 * Minutes of open work in a group's tasks. A parent whose duration is its subtasks' total is
+	 * left out when some of those subtasks are in the group themselves, so nothing counts twice.
+	 */
+	function groupMinutes(list: Task[]): number {
+		const ids = new Set(list.map((t) => t.id));
+		let total = 0;
+		for (const t of list) {
+			const m = t.duration_minutes ?? 0;
+			if (!m || t.completed_at) continue;
+			if (subtaskMinutes(subtasksOf(t.id)) !== null && subtasksOf(t.id).some((s) => ids.has(s.id))) continue;
+			total += m;
+		}
+		return total;
+	}
 
 	let inboxTasks = $derived(topLevel.filter((t) => t.project_id === null).sort(byPosition));
 	let overdue = $derived(dated.filter((t) => t.due_date! < today).sort(byDue));
@@ -1974,6 +1995,7 @@
 		onselect={selectTask}
 		ondragstart={canHover && layout !== 'board' ? cardDragStart : null}
 		ondragend={cardDragEnd}
+		{clashOf}
 	/>
 {/snippet}
 
@@ -2013,6 +2035,10 @@
 		{b.title}
 		{#if b.sub}<span class="task-group-sub">{b.sub}</span>{/if}
 		<span class="task-group-count">{count}</span>
+		{#if b.tasks?.length}
+			{@const mins = groupMinutes(b.tasks)}
+			{#if mins}<span class="task-group-count task-group-time" title="Open work in {b.title}">{formatDuration(mins)}</span>{/if}
+		{/if}
 		{#if b.overdue && b.tasks?.length}{@render reschedule(b.tasks)}{/if}
 	</h2>
 {/snippet}
@@ -2443,6 +2469,7 @@
 					overdue={overdueRows}
 					{passiveOf}
 					{parentOf}
+					{clashOf}
 					{today}
 					{now}
 					onopen={openTask}
@@ -2466,6 +2493,7 @@
 					tasks={calendarTasks}
 					undated={calendarUndated}
 					{passiveOf}
+					{clashOf}
 					{today}
 					onopen={openTask}
 					ontoggle={toggleTask}

@@ -509,6 +509,21 @@ pub fn app_set_clock(st: St, hour12: bool) -> Res<()> {
         .map_err(core_err)
 }
 
+/// Settings → General's "Show task progress": a timed task's progress notification on this device.
+#[tauri::command]
+pub fn app_task_progress_get(st: St) -> Res<bool> {
+    Ok(crate::reminders::progress_on(&lock(&st.db)))
+}
+
+#[tauri::command]
+pub fn app_task_progress_set(app: AppHandle, st: St, on: bool) -> Res<()> {
+    tasks_core::db::set_state(&lock(&st.db), crate::reminders::TASK_PROGRESS_KEY, if on { "1" } else { "0" })
+        .map_err(core_err)?;
+    // Windows: the loop drops or starts the toasts. Android: the start alarms are set again.
+    crate::reminders::refresh(&app, &st);
+    Ok(())
+}
+
 /// Settings → Desktop: `{quick_add, show_hide, launch_at_startup, start_minimized}`. None off the desktop.
 #[tauri::command]
 pub fn app_desktop_get(app: AppHandle) -> Option<serde_json::Value> {

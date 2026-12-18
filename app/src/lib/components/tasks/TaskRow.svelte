@@ -12,6 +12,7 @@
 	import TaskRow from './TaskRow.svelte';
 	import { subtaskMinutes } from './shared';
 	import { passiveDue } from './subtaskTimes';
+	import { clashLabel } from './clashes';
 	import { collapsedSubtasks, toggleSubtasks } from './collapsed';
 
 	/**
@@ -27,7 +28,7 @@
 	let {
 		task, parent = null, owner = null, subtasksOf, nested = false, subtaskFilter = null, showDoneSubtasks = false, showNote = true, place = null, fields = null, now,
 		editingId = null, editor, sort = null, compact = false, ontoggle, onopen, onedit, onmove = null, onduplicate = null, onpin = null, onarchive = null, ondelete,
-		selectedIds = null, onselect = null, ondragstart = null, ondragend = null,
+		selectedIds = null, onselect = null, ondragstart = null, ondragend = null, clashOf = null,
 	}: {
 		task: Task;
 		/** The task this subtask belongs to, when the list doesn't already show it. */
@@ -70,6 +71,8 @@
 		/** A picked row drags by the mouse (HTML5), with the other picked ones, to a board column or the side pane. */
 		ondragstart?: ((e: DragEvent, task: Task) => void) | null;
 		ondragend?: (() => void) | null;
+		/** The tasks whose times overlap a task's (clashes.ts); passed down to its subtasks. */
+		clashOf?: ((id: string) => Task[]) | null;
 	} = $props();
 
 
@@ -84,13 +87,16 @@
 	});
 	let due = $derived(shows('due') ? describeDue(passive ?? task, now) : null);
 	let done = $derived(!!task.completed_at);
+	/** Tasks its time overlaps; not shown once it's done or overdue (a past clash needs no fixing). */
+	let clash = $derived(due && !done && !due.overdue && !passive ? clashOf?.(task.id) ?? [] : []);
+	let clashText = $derived(clash.length ? clashLabel(clash, plainText) : '');
 	let name = $derived(plainText(task.title));
 	let parentName = $derived(parent ? plainText(parent.title) : '');
 	let noteShown = $derived(fields ? fields.has('description') : showNote);
 	let note = $derived(noteShown ? task.description?.split('\n').find((l) => l.trim()) ?? '' : '');
-	/** Its duration (what's left of its subtasks' when they have them); left out when the due time already shows it as a range. */
+	/** Its duration (what's left of its subtasks' when they have them), shown even when the due time is a range. */
 	let rolledUp = $derived(subtaskMinutes(subtasks) !== null);
-	let duration = $derived(shows('duration') && task.duration_minutes && !(due && (task.due_time || passive?.from === 'parent')) ? task.duration_minutes : null);
+	let duration = $derived(shows('duration') && task.duration_minutes ? task.duration_minutes : null);
 	let repeat = $derived(shows('repeat') ? task.recurrence : null);
 	let reminder = $derived(shows('reminder') ? task.remind_at : null);
 	let subtaskCount = $derived(shows('subtasks') && subtasks.length > 0);
@@ -181,9 +187,14 @@
 					<span class="task-meta">
 						{#if due}
 							<span class="task-due" class:task-due-lent={!!passive}
-								title={passive ? (passive.from === 'parent' ? "From its task's start time and the sub-tasks before it" : 'From its first timed sub-task') : undefined}
-								class:task-due-overdue={due.overdue && !done && !passive} class:task-due-today={due.today && !due.overdue} class:task-due-tomorrow={due.tomorrow && !done} class:task-due-week={due.thisWeek && !done} class:task-due-progress={due.inProgress && !done}>
-								<svg aria-hidden="true" class="task-meta-svg" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+								title={clashText || (passive ? (passive.from === 'parent' ? "From its task's start time and the sub-tasks before it" : 'From its first timed sub-task') : undefined)}
+								aria-label={clashText ? `${due.label}. ${clashText}` : undefined}
+								class:task-due-overdue={due.overdue && !done && !passive} class:task-due-today={due.today && !due.overdue} class:task-due-tomorrow={due.tomorrow && !done} class:task-due-week={due.thisWeek && !done} class:task-due-progress={due.inProgress && !done} class:task-due-clash={clash.length > 0}>
+								{#if clash.length}
+									<svg aria-hidden="true" class="task-meta-svg" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="12" rx="2.5" stroke-width="2" /><rect x="9" y="9" width="12" height="12" rx="2.5" stroke-width="2" /></svg>
+								{:else}
+									<svg aria-hidden="true" class="task-meta-svg" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+								{/if}
 								{due.label}
 							</span>
 						{/if}
@@ -252,7 +263,7 @@
 	{#if nested && shownSubtasks.length && !collapsed}
 		<div class="task-subtasks">
 			{#each shownSubtasks as sub (sub.id)}
-				<TaskRow task={sub} owner={task} {subtasksOf} {showNote} {fields} {now} {editingId} {editor} {sort} {compact} {ontoggle} {onopen} {onedit} {onmove} {onduplicate} {onpin} {onarchive} {ondelete} {selectedIds} {onselect} />
+				<TaskRow task={sub} owner={task} {subtasksOf} {showNote} {fields} {now} {editingId} {editor} {sort} {compact} {ontoggle} {onopen} {onedit} {onmove} {onduplicate} {onpin} {onarchive} {ondelete} {selectedIds} {onselect} {clashOf} />
 			{/each}
 		</div>
 	{/if}

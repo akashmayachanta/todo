@@ -395,6 +395,26 @@
 			.catch((err) => toast.error(errorDetail(err)));
 	}
 
+	// ── Notifications: a timed task's progress (Windows and Android, this device) ──
+
+	let taskProgress = $state<boolean | null>(null);
+
+	onMount(() => {
+		if (web) return;
+		call<boolean>('app_task_progress_get').then((on) => (taskProgress = on)).catch(() => {});
+	});
+
+	async function saveTaskProgress(input: HTMLInputElement) {
+		const on = input.checked;
+		try {
+			await call('app_task_progress_set', { on });
+			taskProgress = on;
+		} catch (err) {
+			toast.error(errorDetail(err));
+			input.checked = !on; // the switch goes back
+		}
+	}
+
 	// ── Reminders on this phone (Android) ────────────────────────────────────
 
 	type BackgroundRun = { at: number; ok: boolean; error: string | null; source: string };
@@ -808,6 +828,21 @@
 							</label>
 						</div>
 					</div>
+					{#if taskProgress !== null}
+						<div class="set-group">
+							<span class="set-label">Notifications</span>
+							<div class="set-toggles">
+								<label class="set-toggle">
+									<span class="set-toggle-text">
+										<span class="set-toggle-label">Show task progress</span>
+										<span class="set-hint">While a task with a time and a duration runs, a notification shows its progress bar and the time left. On this device only.</span>
+									</span>
+									<input type="checkbox" role="switch" class="set-switch" checked={taskProgress}
+										onchange={(e) => saveTaskProgress(e.currentTarget)} />
+								</label>
+							</div>
+						</div>
+					{/if}
 					{#if health}
 						<div class="set-group">
 							<span class="set-label">Reminders on this phone</span>

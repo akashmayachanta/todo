@@ -6,6 +6,7 @@
 	import { formatTime, timeRange } from '$lib/taskParse';
 	import { byDue } from './shared';
 	import type { PassiveDue } from './subtaskTimes';
+	import { clashLabel } from './clashes';
 
 	/**
 	 * Today as an hourly timeline, one block per task: a task's subtasks fold into it (a
@@ -13,7 +14,7 @@
 	 * to the latest end. A line marks the current time. Overdue and untimed tasks sit in a
 	 * strip above the hours.
 	 */
-	let { tasks, overdue, passiveOf, parentOf, today, now, onopen, ontoggle, onschedule, overdueAction }: {
+	let { tasks, overdue, passiveOf, parentOf, clashOf = null, today, now, onopen, ontoggle, onschedule, overdueAction }: {
 		/** Today's open tasks, subtasks too. */
 		tasks: Task[];
 		/** The overdue rows, shown in the strip. */
@@ -21,6 +22,8 @@
 		/** The date and time a task shows, faded, when it hasn't its own. */
 		passiveOf: (task: Task) => PassiveDue | null;
 		parentOf: (task: Task) => Task | null;
+		/** The tasks whose times overlap a task's (clashes.ts). */
+		clashOf?: ((id: string) => Task[]) | null;
 		today: string;
 		now: Date;
 		onopen: (task: Task) => void;
@@ -48,6 +51,15 @@
 		const p = t.due_time ? null : passiveOf(t);
 		if (p && p.from === 'parent' && p.due_date === today) return { time: p.due_time, duration: p.duration_minutes, lent: true };
 		return null;
+	}
+
+	/** What a block's task, or a subtask in it with its own time today, clashes with; '' when nothing. */
+	function blockClash(b: Block): string {
+		if (!clashOf) return '';
+		const others = new Map<string, Task>();
+		const own = [b.task, ...b.subs.filter((s) => !s.lent && s.task.due_time && s.task.due_date === today).map((s) => s.task)];
+		for (const t of own) for (const o of clashOf(t.id)) others.set(o.id, o);
+		return others.size ? clashLabel([...others.values()], plainText) : '';
 	}
 
 	let placed = $derived.by(() => {
@@ -280,8 +292,10 @@
 			{#each placed.timed as b (b.task.id)}
 				{@const open = opened.has(b.task.id)}
 				{@const short = b.end - b.start < 50 && !open}
+				{@const clash = blockClash(b)}
 				<div
 					class="ttl-block"
+					class:ttl-block-clash={!!clash}
 					class:ttl-block-past={b.end <= nowMinutes}
 					class:ttl-block-short={short}
 					class:ttl-block-open={open}
@@ -300,7 +314,7 @@
 					<div class="ttl-block-head">
 						{@render check(b.task)}
 						<button type="button" class="ttl-block-title" onclick={() => onopen(b.task)} title={b.task.parent_id ? `${plainText(b.task.title)}, a subtask of "${plainText(parentOf(b.task)?.title ?? '')}"` : plainText(b.task.title)}>{#if b.task.parent_id}<span class="tcal-chip-icon" aria-label="Sub-task">↳ </span>{/if}{plainText(b.task.title)}</button>
-						<span class="ttl-block-time">{timeRange(clock(b.start), b.end - b.start > MIN_SPAN || b.task.duration_minutes ? b.end - b.start : null)}</span>
+						<span class="ttl-block-time" title={clash || undefined} aria-label={clash ? `${timeRange(clock(b.start), b.end - b.start > MIN_SPAN || b.task.duration_minutes ? b.end - b.start : null)}. ${clash}` : undefined}>{timeRange(clock(b.start), b.end - b.start > MIN_SPAN || b.task.duration_minutes ? b.end - b.start : null)}</span>
 					</div>
 					{#if b.subs.length}
 						<button type="button" class="ttl-subs-toggle" aria-expanded={open} onclick={() => toggleOpen(b.task.id)}>

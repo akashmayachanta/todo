@@ -5,6 +5,7 @@
 	import { addDays, daysBetween, fromYmd, timeRange, ymd } from '$lib/taskParse';
 	import { byDue } from './shared';
 	import type { PassiveDue } from './subtaskTimes';
+	import { clashLabel } from './clashes';
 	import { daysIntoWeek } from '$lib/datePrefs.svelte';
 
 	/**
@@ -14,13 +15,15 @@
 	 * drag one onto a day to schedule it, or a day's task onto the tray to clear its date.
 	 * A task without a time (or date) shows its faded one from `passiveOf` (subtaskTimes.ts).
 	 */
-	let { tasks, undated = null, passiveOf = null, today, onopen, ontoggle, onmove, onaddat }: {
+	let { tasks, undated = null, passiveOf = null, clashOf = null, today, onopen, ontoggle, onmove, onaddat }: {
 		/** Tasks with a due date, or a faded one from `passiveOf`. */
 		tasks: Task[];
 		/** Tasks without one, or null for no tray. */
 		undated?: Task[] | null;
 		/** The date and time a task shows, faded, when it hasn't its own. */
 		passiveOf?: ((task: Task) => PassiveDue | null) | null;
+		/** The tasks whose times overlap a task's (clashes.ts). */
+		clashOf?: ((id: string) => Task[]) | null;
 		today: string;
 		onopen: (task: Task) => void;
 		ontoggle: (task: Task) => void;
@@ -178,8 +181,11 @@
 
 {#snippet chip(task: Task, past: boolean, days: number)}
 	{@const lent = passive.get(task.id)}
+	{@const clashes = !past && clashOf ? clashOf(task.id) : []}
+	{@const clash = clashes.length ? clashLabel(clashes, plainText) : ''}
 	<div
 		class="tcal-chip"
+		class:tcal-chip-clash={!!clash}
 		class:tcal-chip-overdue={past}
 		class:tcal-chip-tomorrow={days === 1}
 		class:tcal-chip-week={days > 1 && days < 7}
@@ -199,8 +205,8 @@
 		>
 			<svg aria-hidden="true" class="task-check-tick" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" /></svg>
 		</button>
-		<button type="button" class="tcal-chip-title" onclick={() => onopen(task)} title={plainText(task.title)}>
-			{#if task.due_time}<span class="tcal-chip-time">{timeRange(task.due_time, task.duration_minutes)}</span>
+		<button type="button" class="tcal-chip-title" onclick={() => onopen(task)} title={clash ? `${plainText(task.title)}\n${clash}` : plainText(task.title)}>
+			{#if task.due_time}<span class="tcal-chip-time" aria-label={clash ? `${timeRange(task.due_time, task.duration_minutes)}. ${clash}` : undefined}>{timeRange(task.due_time, task.duration_minutes)}</span>
 			{:else if lent}<span class="tcal-chip-time tcal-chip-time-lent" title={lent.from === 'parent' ? "From its task's start time and the sub-tasks before it" : 'From its first timed sub-task'}>{timeRange(lent.due_time, lent.duration_minutes)}</span>{/if}
 			{#if task.parent_id}<span class="tcal-chip-icon" aria-label="Sub-task">↳ </span>{/if}{plainText(task.title)}{#if task.recurrence}<span class="tcal-chip-icon" aria-label="Repeats"> ↻</span>{/if}
 		</button>

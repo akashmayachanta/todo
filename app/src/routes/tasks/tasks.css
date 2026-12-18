@@ -1396,6 +1396,11 @@ html.sort-active * {
   color: var(--color-info);
 }
 
+/* Its time overlaps another open task's (clashes.ts). After .task-due-progress, so it wins. */
+.task-due-clash {
+  color: var(--color-warning);
+}
+
 /* Not its own: lent by its task's start, or taken from its first timed subtask (subtaskTimes.ts). */
 .task-due.task-due-lent {
   color: var(--color-derived);
@@ -2240,7 +2245,7 @@ button.task-modal-crumb:hover {
 }
 
 .task-col {
-  flex: 0 0 15rem;
+  flex: 0 0 18rem;
   min-width: 0;
 }
 
@@ -4009,4 +4014,15 @@ html.sort-active [data-move-id] {
   color: white;
   text-align: center;
   white-space: nowrap;
+}
+
+/* Its time overlaps another open task's (clashes.ts): an amber time and, on the timeline, a dashed outline.
+   Blocks side by side in lanes are only layout; the outline says it's a plan to revisit. */
+.ttl-block.ttl-block-clash {
+  outline: 1px dashed var(--color-warning);
+  outline-offset: -1px;
+}
+.ttl-block-clash .ttl-block-time,
+.tcal-chip-clash .tcal-chip-time {
+  color: var(--color-warning);
 }

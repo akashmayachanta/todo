@@ -27,6 +27,15 @@ const FIRED_KEY: &str = "reminders_fired";
 /// "1" when Settings → General shows times as 12-hour ("5:00 PM"); the toast follows it.
 pub(crate) const CLOCK_12H_KEY: &str = "clock_12h";
 
+/// "0" when Settings → General turns off the progress notification of a timed
+/// task (Windows' progress toast, Android's progress notification). On by default.
+pub(crate) const TASK_PROGRESS_KEY: &str = "task_progress";
+
+/// Whether this device shows a timed task's progress while it runs.
+pub(crate) fn progress_on(conn: &rusqlite::Connection) -> bool {
+    tasks_core::db::get_state(conn, TASK_PROGRESS_KEY).ok().flatten().as_deref() != Some("0")
+}
+
 /// How far Snooze moves a reminder.
 const SNOOZE_MINUTES: i64 = 10;
 
@@ -189,13 +198,13 @@ fn until_next(st: &AppState) -> Option<std::time::Duration> {
         let next = tasks_core::ops::upcoming_reminders(&conn, &from).ok().and_then(|v| v.into_iter().next());
         // A timed task's start shows its progress toast (Windows).
         #[cfg(windows)]
-        let start = tasks_core::ops::upcoming_timed(&conn, &chrono::Local::now().date_naive().to_string())
+        let start = if !progress_on(&conn) { None } else { tasks_core::ops::upcoming_timed(&conn, &chrono::Local::now().date_naive().to_string())
             .unwrap_or_default()
             .iter()
             .filter_map(timed_span)
             .map(|(s, _)| s)
             .filter(|s| *s > now_ms)
-            .min();
+            .min() };
         #[cfg(not(windows))]
         let start: Option<i64> = None;
         (next, start)
@@ -228,6 +237,8 @@ fn fire_due(app: &AppHandle, st: &Arc<AppState>) {
         let hour12 = tasks_core::db::get_state(&conn, CLOCK_12H_KEY).ok().flatten().as_deref() == Some("1");
         (due, fired, hour12)
     };
+    #[cfg(windows)]
+    let progress = progress_on(&crate::state::lock(&st.db));
     #[cfg(not(windows))]
     let _ = hour12;
     let mut any = false;
@@ -252,7 +263,7 @@ fn fire_due(app: &AppHandle, st: &Arc<AppState>) {
     }
     #[cfg(windows)]
     {
-        any |= progress::tick(app, st, &mut fired, hour12);
+        any |= progress::tick(app, st, &mut fired, hour12, progress);
     }
     if any {
         let keep = fired.len().saturating_sub(200);
@@ -354,9 +365,18 @@ mod progress {
     static RUNNING: Mutex<Vec<Running>> = Mutex::new(Vec::new());
 
     /// Starts, moves on and ends the progress toasts. True when `fired` changed.
-    pub(super) fn tick(app: &AppHandle, st: &Arc<AppState>, fired: &mut Vec<String>, hour12: bool) -> bool {
+    /// With `on` false (Settings → General) the ones showing go away and none start.
+    pub(super) fn tick(app: &AppHandle, st: &Arc<AppState>, fired: &mut Vec<String>, hour12: bool, on: bool) -> bool {
         use chrono::{Duration, Local, Utc};
 
+        if !on {
+            for r in crate::state::lock(&RUNNING).drain(..) {
+                if !r.gone {
+                    remove(app, &r.id);
+                }
+            }
+            return false;
+        }
         let now = Utc::now().timestamp_millis();
         // From yesterday, for a task that runs past midnight.
         let from = (Local::now().date_naive() - Duration::days(1)).to_string();
@@ -585,7 +605,8 @@ pub fn upcoming_json(st: &AppState) -> String {
         let today = Local::now().date_naive().to_string();
         (
             tasks_core::ops::upcoming_reminders(&conn, &from).unwrap_or_default(),
-            tasks_core::ops::upcoming_timed(&conn, &today).unwrap_or_default(),
+            // Turned off in Settings → General: no start alarms, so no progress notification.
+            if progress_on(&conn) { tasks_core::ops::upcoming_timed(&conn, &today).unwrap_or_default() } else { Vec::new() },
         )
     };
     let from_ms = now.timestamp_millis() + 5_000;

@@ -1,7 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Tasks",
+<<<<<<< Updated upstream
   "version": "0.2.81",
+=======
+  "version": "0.2.78",
+>>>>>>> Stashed changes
   "identifier": "dev.tasks.app",
   "build": {
     "beforeDevCommand": "npm run dev",

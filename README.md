@@ -1,5 +1,20 @@
 # Tasks
 
+Type `Call mum tomorrow 5pm p1 #Family !30m` and Tasks files it with the date,
+priority, project and reminder. It works offline, syncs across Windows and
+Android in about 2 seconds, and your AI can use it over MCP. All on your own
+server.
+
+[![Watch the Tasks demo](docs/media/brag.jpg)](docs/media/brag.mp4)
+
+- **Smart quick add.** Dates, times, priority, project and reminder are read from what you type.
+- **Offline first.** Each device keeps its own copy and syncs when it can.
+- **Fast sync.** Edits reach your other devices in about 2 seconds.
+- **AI ready.** An MCP endpoint, with read-only or read-write tokens, lets Claude and other AI clients read and edit your tasks.
+- **Self-hosted.** One Rust server for your accounts and data. It also offers app updates to your devices.
+
+## What's in it
+
 A tasks app with its own sync server: a Rust server, a Windows app and an
 Android APK. Each device keeps its own copy of your tasks and works offline;
 the server keeps them in step across devices.

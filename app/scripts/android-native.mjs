@@ -185,12 +185,15 @@ props += `\n# tasks-native: quiet AGP (scripts/android-native.mjs)\n${SUPPRESS}\
 
 // Faster Gradle: modules built side by side, task outputs reused from the build
 // cache when their inputs haven't changed, and a bigger heap so the daemon isn't
-// collecting garbage. Each is set here, replacing whatever the template has.
+// collecting garbage. The JVM's default collector (G1) is kept: with ParallelGC,
+// R8 on the 48-core Linux server crashed the daemon with a SIGSEGV in
+// monitor locking ("build daemon disappeared unexpectedly").
+// Each is set here, replacing whatever the template has.
 const SPEED = {
 	'org.gradle.parallel': 'true',
 	'org.gradle.caching': 'true',
 	'org.gradle.daemon': 'true',
-	'org.gradle.jvmargs': '-Xmx4g -XX:+UseParallelGC -Dfile.encoding=UTF-8',
+	'org.gradle.jvmargs': '-Xmx4g -Dfile.encoding=UTF-8',
 	'kotlin.incremental': 'true',
 };
 for (const [key, value] of Object.entries(SPEED)) {

@@ -16,7 +16,7 @@
 	};
 </script>
 
-<div class="fixed top-4 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none w-max max-w-[calc(100%-2rem)]">
+<div class="fixed top-[calc(1rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none w-max max-w-[calc(100%-2rem)]">
 	{#each $toast as item (item.id)}
 		<div
 			transition:fly={{ y: -12, duration: 200 }}

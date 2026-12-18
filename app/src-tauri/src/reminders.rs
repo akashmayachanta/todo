@@ -27,13 +27,13 @@ const FIRED_KEY: &str = "reminders_fired";
 /// "1" when Settings → General shows times as 12-hour ("5:00 PM"); the toast follows it.
 pub(crate) const CLOCK_12H_KEY: &str = "clock_12h";
 
-/// "0" when Settings → General turns off the progress notification of a timed
-/// task (Windows' progress toast, Android's progress notification). On by default.
+/// "1" when Settings → General turns on the progress notification of a timed
+/// task (Windows' progress toast, Android's progress notification). Off by default.
 pub(crate) const TASK_PROGRESS_KEY: &str = "task_progress";
 
 /// Whether this device shows a timed task's progress while it runs.
 pub(crate) fn progress_on(conn: &rusqlite::Connection) -> bool {
-    tasks_core::db::get_state(conn, TASK_PROGRESS_KEY).ok().flatten().as_deref() != Some("0")
+    tasks_core::db::get_state(conn, TASK_PROGRESS_KEY).ok().flatten().as_deref() == Some("1")
 }
 
 /// How far Snooze moves a reminder.

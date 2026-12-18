@@ -1458,12 +1458,17 @@
 		background: #fff;
 		box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
 		transform: translateY(-50%);
-		transition: transform var(--dur-short) var(--ease-out);
+		transition:
+			transform var(--dur-short) var(--ease-out),
+			background-color var(--dur-short) var(--ease-out);
 	}
 	.set-switch:checked {
 		background: var(--color-brand);
 	}
+	/* The knob takes the text colour that sits on the brand, so it stands out on
+	   every theme: in dark mode the brand is near-white and a white knob vanished. */
 	.set-switch:checked::after {
+		background: var(--color-brand-text);
 		transform: translate(16px, -50%);
 	}
 	.set-switch:disabled {

@@ -3150,14 +3150,18 @@ button.tcal-day:hover {
   background: #fff;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   transform: translateY(-50%);
-  transition: transform var(--dur-short) var(--ease-out);
+  transition:
+    transform var(--dur-short) var(--ease-out),
+    background-color var(--dur-short) var(--ease-out);
 }
 
 .tasks-switch:checked {
   background: var(--color-brand);
 }
 
+/* On the brand's own text colour, so the knob shows on a near-white dark-mode brand. */
 .tasks-switch:checked::after {
+  background: var(--color-brand-text);
   transform: translate(16px, -50%);
 }
 

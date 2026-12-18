@@ -99,11 +99,29 @@ export function setFont(font: Font) {
 	applyFont();
 }
 
-/** Follows the system's light / dark switch while the pick is 'system'; returns the function that stops. */
+/**
+ * Follows the system's light / dark switch while the pick is 'system', and picks made in
+ * another window (the desktop's quick add popup and pins stay loaded, and another browser
+ * tab): they share localStorage, whose `storage` event fires in every window but the one
+ * that wrote. Returns the function that stops.
+ */
 export function followSystemTheme(): () => void {
-	if (!browser || !window.matchMedia) return () => {};
-	const mq = window.matchMedia('(prefers-color-scheme: dark)');
-	const onChange = () => get(modePref) === 'system' && applyTheme();
-	mq.addEventListener('change', onChange);
-	return () => mq.removeEventListener('change', onChange);
+	if (!browser) return () => {};
+	const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+	const onSystem = () => get(modePref) === 'system' && applyTheme();
+	const onStorage = (e: StorageEvent) => {
+		if (e.key !== null && !e.key.startsWith('theme-')) return;
+		modePref.set(savedPref());
+		const accent = read('theme-accent');
+		accentStore.set(ACCENTS.some((a) => a.value === accent) ? (accent as Accent) : 'mono');
+		fontStore.set(read('theme-font') === 'classic' ? 'classic' : 'system');
+		applyTheme();
+		applyFont();
+	};
+	mq?.addEventListener('change', onSystem);
+	window.addEventListener('storage', onStorage);
+	return () => {
+		mq?.removeEventListener('change', onSystem);
+		window.removeEventListener('storage', onStorage);
+	};
 }

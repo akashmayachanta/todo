@@ -5,9 +5,9 @@
 //
 // A ContentProvider, because Android starts those before any activity, and so
 // before the Rust library loads. On each start it:
-// - saves the crashes Android recorded since the last start (Android 11+). This
-//   covers native crashes in the Rust code, with the tombstone on Android 12+,
-//   and freezes (ANRs).
+// - saves the real crashes Android recorded since the last start (Android 11+):
+//   native crashes in the Rust code, with the tombstone on Android 12+, freezes
+//   (ANRs) and failed starts. Low-memory and other system kills are skipped.
 // - catches Kotlin/Java crashes in this run as they happen.
 // Each report ends with this app's recent logcat, where Rust panics are logged
 // (android.rs, install_panic_log).
@@ -32,7 +32,6 @@ import java.util.concurrent.TimeUnit
 object CrashLog {
   private const val PREFS = "tasks-crash-log"
   private const val LAST_EXIT = "lastExit"
-  private const val CHECKED = "checkedVersion"
 
   fun install(context: Context) {
     val app = context.applicationContext
@@ -64,45 +63,31 @@ object CrashLog {
     else -> "reason-$reason"
   }
 
-  /** Exits that are normal: the user closed the app, or it ended itself cleanly. */
-  private fun isNormal(exit: ApplicationExitInfo) = when (exit.reason) {
-    ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> true
-    ApplicationExitInfo.REASON_EXIT_SELF -> exit.status == 0
+  /**
+   * Real crashes only. Kotlin/Java crashes (REASON_CRASH) are left out because
+   * they were already saved, with their stack, as they happened. Low-memory,
+   * signaled and other kills are Android ending a background app, not crashes.
+   */
+  private fun isRealCrash(exit: ApplicationExitInfo) = when (exit.reason) {
+    ApplicationExitInfo.REASON_CRASH_NATIVE,
+    ApplicationExitInfo.REASON_ANR,
+    ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> true
     else -> false
   }
 
-  /**
-   * The app's abnormal exits Android recorded since the last report, each to its
-   * own file. Once per app version it also writes tasks-check-<version>.txt,
-   * listing every recorded exit, so it shows the logger runs at all.
-   */
+  /** The real crashes Android recorded since the last start, each to its own file. */
   private fun saveRecordedExits(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    val version = versionName(context)
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-      if (prefs.getString(CHECKED, null) != version) {
-        save(context, "check-$version", "The crash log runs. Android ${Build.VERSION.RELEASE} keeps no exit history, so only Kotlin/Java crashes are saved.", logcat = false)
-        prefs.edit().putString(CHECKED, version).apply()
-      }
-      return
-    }
     try {
       val last = prefs.getLong(LAST_EXIT, 0)
       val am = context.getSystemService(ActivityManager::class.java)
       val all = am.getHistoricalProcessExitReasons(context.packageName, 0, 20)
-      if (prefs.getString(CHECKED, null) != version) {
-        val list = if (all.isEmpty()) "(none recorded)" else all.joinToString("\n") {
-          "${stamp(it.timestamp)}  ${reasonName(it.reason)}  status ${it.status}  ${it.description ?: ""}"
-        }
-        save(context, "check-$version", "The crash log runs. Exits Android recorded for this app:\n$list", logcat = false)
-        prefs.edit().putString(CHECKED, version).apply()
-      }
       val exits = all.filter { it.timestamp > last }
       if (exits.isEmpty()) return
       prefs.edit().putLong(LAST_EXIT, exits.maxOf { it.timestamp }).apply()
       for (exit in exits.sortedBy { it.timestamp }) {
-        // Kotlin/Java crashes were already saved, with their stack, as they happened.
-        if (isNormal(exit) || exit.reason == ApplicationExitInfo.REASON_CRASH) continue
+        if (!isRealCrash(exit)) continue
         val kind = reasonName(exit.reason)
         val trace = try {
           exit.traceInputStream?.bufferedReader()?.use { it.readText() }
@@ -120,11 +105,8 @@ object CrashLog {
           },
         )
       }
-    } catch (e: Throwable) {
-      try {
-        save(context, "logger-error", e.stackTraceToString(), logcat = false)
-      } catch (_: Throwable) {
-      }
+    } catch (_: Throwable) {
+      // Nothing to save: a logger failure isn't a crash.
     }
   }
 

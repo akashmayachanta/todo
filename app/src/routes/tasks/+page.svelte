@@ -45,7 +45,7 @@
 		type AddDefaults, type Bucket, type DateViewGroup, type GroupCtx,
 	} from '$lib/components/tasks/taskFilters';
 	import {
-		PROJECT_COLORS, byDue, byPosition, durationTotals, loadLayouts, parentFinder, placeName, projectColor, saveLayouts, shownWhenDue, subtaskMinutes, taskRoots,
+		DURATION_MINUTES, PROJECT_COLORS, byDue, byPosition, durationTotals, loadLayouts, parentFinder, placeName, projectColor, saveLayouts, shownWhenDue, subtaskMinutes, taskRoots,
 		type TaskLayout, type TaskSettings, type TaskView,
 	} from '$lib/components/tasks/shared';
 	import { passiveDue } from '$lib/components/tasks/subtaskTimes';
@@ -1246,7 +1246,8 @@
 	/** The task rows on screen, top to bottom (a board, column by column). */
 	function shownIds(): string[] {
 		if (typeof document === 'undefined') return [];
-		const rows = document.querySelectorAll<HTMLElement>('.tasks-main [data-select-id]');
+		// With a task open, the rows to pick are its sub-tasks.
+		const rows = document.querySelectorAll<HTMLElement>(`${taskId ? '.task-modal' : '.tasks-main'} [data-select-id]`);
 		return [...new Set([...rows].map((el) => el.dataset.selectId!))];
 	}
 
@@ -1324,12 +1325,13 @@
 		};
 	});
 
-	// Another view starts with nothing picked.
+	// Another view, or opening or closing a task, starts with nothing picked.
 	$effect(() => {
 		void view;
 		void projectId;
 		void filterId;
 		void searchQuery;
+		void taskId;
 		clearSelection();
 	});
 
@@ -1370,6 +1372,21 @@
 		const list = [...selectedTasks];
 		for (const t of list) if (t.priority !== priority) await patchTask(t, { priority });
 		toast.success(`${countOf(list.length)} set to priority ${priority}`);
+	}
+
+	async function bulkDuration(id: string) {
+		const minutes = id === 'none' ? null : Number(id.slice(1));
+		// Subtasks first: they change what their parent's duration is.
+		const list = [...selectedTasks].sort((a, b) => Number(!a.parent_id) - Number(!b.parent_id));
+		let kept = 0;
+		for (const t of list) {
+			// tasks-core keeps such a task's duration at its subtasks' total.
+			if (!t.parent_id && subtaskMinutes(subtasksOf(t.id)) !== null) kept++;
+			else if (t.duration_minutes !== minutes) await patchTask(t, { duration_minutes: minutes });
+		}
+		const set = list.length - kept;
+		if (set) toast.success(minutes ? `${countOf(set)} set to ${formatDuration(minutes)}` : `Took the duration off ${countOf(set)}`);
+		if (kept) toast.success(`${countOf(kept)} kept the total of ${kept === 1 ? 'its' : 'their'} subtasks`);
 	}
 
 	async function bulkComplete() {
@@ -2643,6 +2660,10 @@
 		parent={drawerParent}
 		siblings={drawerParent ? subtasksOf(drawerParent.id) : []}
 		subtasks={subtasksOf(drawerTask.id)}
+		selectedIds={selection}
+		onselect={selectTask}
+		onclearselection={clearSelection}
+		onselectall={selectAll}
 		showDoneSubtasks={settings.showCompleted}
 		{projects}
 		{sections}
@@ -2767,7 +2788,7 @@
 
 {#if selectedTasks.length}
 	{@const n = selectedTasks.length}
-	<div class="task-bulkbar" role="toolbar" aria-label="{n} selected {n === 1 ? 'task' : 'tasks'}">
+	<div class="task-bulkbar" class:task-bulkbar-over={!!taskId} role="toolbar" aria-label="{n} selected {n === 1 ? 'task' : 'tasks'}">
 		<button type="button" class="task-bulk-btn" onclick={clearSelection} title="Clear the selection (Esc)">
 			<svg aria-hidden="true" class="task-bulk-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
 			<span class="task-bulk-count">{n} selected</span>
@@ -2816,10 +2837,28 @@
 				<svg aria-hidden="true" class="task-bulk-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M5 21V4m0 0h11l-2 4 2 4H5" /></svg>
 			{/snippet}
 		</DropdownMenu>
-		<button type="button" class="task-bulk-btn" onclick={() => openMove(selectedTasks)}>
-			<svg aria-hidden="true" class="task-bulk-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.38l1.5 2h9.12A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10zM10 13.5h5m0 0l-2-2m2 2l-2 2" /></svg>
-			Move to…
-		</button>
+		<DropdownMenu
+			class="task-bulk-menu"
+			triggerClass="task-bulk-btn"
+			label="Duration"
+			align="start"
+			items={[
+				...DURATION_MINUTES.map((m) => ({ id: `m${m}`, label: formatDuration(m) })),
+				{ id: 'none', label: 'No duration' },
+			]}
+			onselect={bulkDuration}
+		>
+			{#snippet icon()}
+				<svg aria-hidden="true" class="task-bulk-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" /></svg>
+			{/snippet}
+		</DropdownMenu>
+		<!-- Not with a task open: what's picked then is sub-tasks, which move with their task. -->
+		{#if !taskId}
+			<button type="button" class="task-bulk-btn" onclick={() => openMove(selectedTasks)}>
+				<svg aria-hidden="true" class="task-bulk-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.38l1.5 2h9.12A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10zM10 13.5h5m0 0l-2-2m2 2l-2 2" /></svg>
+				Move to…
+			</button>
+		{/if}
 		<button type="button" class="task-bulk-btn" onclick={bulkComplete}>
 			<svg aria-hidden="true" class="task-bulk-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
 			Complete

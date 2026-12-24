@@ -3452,9 +3452,12 @@ button.tcal-day:hover {
 /* The selection's actions, along the bottom. */
 .task-bulkbar {
   position: fixed;
-  left: 50%;
+  /* Not centred with a transform: that would move the menus, which are fixed to the window. */
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
   bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
-  translate: -50% 0;
   z-index: 50;
   display: flex;
   flex-wrap: wrap;
@@ -3468,6 +3471,11 @@ button.tcal-day:hover {
   background-color: #232323;
   color: #f2f2f2;
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.35);
+}
+
+/* Above an open task, for its picked sub-tasks. */
+.task-bulkbar-over {
+  z-index: calc(var(--z-modal) + 1);
 }
 
 .task-bulk-menu {

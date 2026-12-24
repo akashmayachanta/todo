@@ -18,7 +18,7 @@
 	import TaskInlineEdit from './TaskInlineEdit.svelte';
 	import { defaultReminder, dueAtOf, patchChips, settlePatch, smartEdit } from './smartEdit';
 	import { subtaskTimes } from './subtaskTimes';
-	import { PRIORITY_OPTIONS, SUBTASK_MAX, projectColor, subtaskLimit, subtaskMinutes } from './shared';
+	import { DURATION_MINUTES, PRIORITY_OPTIONS, SUBTASK_MAX, projectColor, subtaskLimit, subtaskMinutes } from './shared';
 
 	/**
 	 * One task in a modal: the title, description and subtasks on the left, its fields in a
@@ -27,7 +27,7 @@
 	 * "/Section", "every monday", "!30m" typed into them set those fields. The arrows in
 	 * the head (or k / j) step to the previous and next task of the view.
 	 */
-	let { task, parent = null, siblings = [], subtasks, showDoneSubtasks = true, projects, sections, onprev = null, onnext = null, sort = null, onpin = null, onduplicate = null, onpatch, ontoggle, onaddsubtask, onopen, onarchive = null, ondelete, onclose, onplace = null }: {
+	let { task, parent = null, siblings = [], subtasks, showDoneSubtasks = true, projects, sections, onprev = null, onnext = null, sort = null, onpin = null, onduplicate = null, onpatch, ontoggle, onaddsubtask, onopen, onarchive = null, ondelete, onclose, onplace = null, selectedIds = null, onselect = null, onclearselection = null, onselectall = null }: {
 		task: Task;
 		/** The task this is a subtask of. */
 		parent?: Task | null;
@@ -54,6 +54,11 @@
 		onarchive?: ((task: Task) => void) | null;
 		ondelete: (task: Task) => void;
 		onclose: () => void;
+		/** Sub-tasks picked with Ctrl/Shift+click, for the page's selection bar. */
+		selectedIds?: ReadonlySet<string> | null;
+		onselect?: ((task: Task, how: 'toggle' | 'range') => void) | null;
+		onclearselection?: (() => void) | null;
+		onselectall?: (() => void) | null;
 		/** A breadcrumb was clicked: go to the task's project (or the Inbox), or its section. */
 		onplace?: ((to: { project_id: string | null; section_id: string | null }) => void) | null;
 	} = $props();
@@ -136,7 +141,6 @@
 	}
 
 	// ── Duration ─────────────────────────────────────────────────────────────
-	const DURATION_MINUTES = [15, 30, 45, 60, 90, 120, 180, 240, 480];
 	let durationValue = $derived(task.duration_minutes ? String(task.duration_minutes) : 'none');
 	/** Its subtasks have durations, so its own is what's left of theirs, kept up to date for it. */
 	let durationFromSubtasks = $derived(subtaskMinutes(subtasks) !== null);
@@ -372,6 +376,10 @@
 				familyOpen = false;
 				return;
 			}
+			if (selectedIds?.size) {
+				onclearselection?.();
+				return;
+			}
 			onclose();
 			return;
 		}
@@ -396,6 +404,7 @@
 		if (id === 'delete') ondelete(task);
 		else if (id === 'archive') onarchive?.(task);
 		else if (id === 'pin') onpin?.(task);
+		else if (id === 'selectall') onselectall?.();
 		else if (id === 'duplicate') onduplicate?.(task);
 		else if (id === 'copy') {
 			navigator.clipboard?.writeText(location.href).catch(() => { /* nothing to copy to */ });
@@ -465,6 +474,7 @@
 					ariaLabel="Task actions"
 					items={[
 						{ id: 'copy', label: 'Copy link to task' },
+						...(onselectall && listedSubtasks.length ? [{ id: 'selectall', label: 'Select all sub-tasks' }] : []),
 						...(onduplicate ? [{ id: 'duplicate', label: 'Duplicate' }] : []),
 						...(onpin ? [{ id: 'pin', label: 'Pin to desktop' }] : []),
 						...(onarchive && task.completed_at ? [{ id: 'archive', label: 'Archive task', archive: true }] : []),
@@ -609,7 +619,7 @@
 								<TaskInlineEdit task={sub} {projects} {sections} {onpatch} ondone={() => (editingSubId = null)} />
 							{:else}
 							{@const due = subDue(sub)}
-							<div class="task-modal-sub" class:task-row-done={!!sub.completed_at} data-sort-id={sort ? sub.id : undefined} data-sort-kind={sort ? 'sub' : undefined}>
+							<div class="task-modal-sub" class:task-row-done={!!sub.completed_at} class:task-row-selected={selectedIds?.has(sub.id)} data-select-id={onselect ? sub.id : undefined} data-sort-id={sort ? sub.id : undefined} data-sort-kind={sort ? 'sub' : undefined}>
 								{#if sort}<TaskGrip id={sub.id} kind="sub" name={subName} {sort} />{/if}
 								<button
 									type="button"
@@ -625,9 +635,12 @@
 								<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 								<div
 									class="task-modal-sub-title"
-									title="{subName} · Click to open · Alt+click to edit here"
+									title="{subName} · Click to open · Ctrl+click to select · Alt+click to edit here"
 									onclick={(e) => {
-										if (e.altKey) {
+										if (onselect && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+											e.preventDefault();
+											onselect(sub, e.shiftKey ? 'range' : 'toggle');
+										} else if (e.altKey) {
 											e.preventDefault();
 											editingSubId = sub.id;
 										} else onopen(sub);

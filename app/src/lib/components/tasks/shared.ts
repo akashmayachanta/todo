@@ -171,6 +171,9 @@ export function shownWhenDue(date: string): (parent: Task, subtask: Task) => boo
 	return (parent, subtask) => due(parent) || due(subtask);
 }
 
+/** The durations offered in menus, in minutes. */
+export const DURATION_MINUTES = [15, 30, 45, 60, 90, 120, 180, 240, 480];
+
 /**
  * The duration a task takes from its subtasks: what is left of theirs, the open ones'
  * total (capped at the 7-day limit), 0 when those are all done. Null when none has a

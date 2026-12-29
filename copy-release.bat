@@ -1,12 +1,13 @@
 @echo off
 rem Copies the latest built tasks-app.exe, tasks-server.exe, the browser UI (web\)
-rem and tasks.apk to the folder the server runs from. Only these and their .version files are replaced;
+rem and tasks.apk to the folder the app runs from. Only these and their .version files are replaced;
 rem .env and data\ there are left alone. A file whose size and timestamp match the
 rem copy already there is skipped.
 rem
 rem Build first with scripts\build-windows.bat, scripts\build-server.bat and scripts/build-android.sh.
-rem Windows won't replace a running exe, so an exe that changed and is running
-rem from that folder is stopped, replaced and started again.
+rem Windows won't replace a running exe, so a changed tasks-app.exe that is running
+rem from that folder is stopped, replaced and started again. tasks-server.exe is
+rem never stopped or started: if it is running from there, its copy fails.
 rem
 rem The server hands tasks-app.exe and tasks.apk to the apps as updates, with the
 rem version in the .version file beside each; the apps ask before installing.
@@ -36,8 +37,8 @@ set "ROBOCOPY_OPTIONS=/xx /r:0 /w:0 /njh /njs /ndl /nfl /nc /ns /np"
 if not exist "%TO%\" mkdir "%TO%" || set "FAILED=1"
 
 call :copy_file "%FROM%" tasks-app.exe
-rem The web UI goes before the server: a server restarted below only serves it if it's there.
 call :copy_web
+rem The server runs on Linux, so tasks-server.exe is only copied, never stopped or started here.
 call :copy_file "%FROM%" tasks-server.exe
 call :copy_file "%APK_DIR%" tasks.apk
 call :upload_apk
@@ -61,7 +62,7 @@ if not exist "%~1\%~2" (
     exit /b 0
 )
 set "WAS_RUNNING="
-if /i "%~x2"==".exe" (
+if /i "%~2"=="tasks-app.exe" (
     robocopy "%~1" "%TO%" "%~2" %ROBOCOPY_OPTIONS% /l >nul
     if not errorlevel 8 if errorlevel 1 call :stop_exe "%~2"
 )

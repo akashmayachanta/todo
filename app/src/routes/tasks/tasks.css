@@ -2249,6 +2249,37 @@ button.task-modal-crumb:hover {
   min-width: 0;
 }
 
+/* A column takes a dropped card anywhere below its head, not just by the cards:
+   its list fills whatever height the column has. */
+.tasks-main-board .task-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.tasks-main-board .task-col-body {
+  flex: 1 0 auto;
+}
+
+/* Desktop: one grid row, as tall as the board or its longest column, so every
+   column reaches the bottom even once scrolled. (Phones stretch them already.) */
+@media (min-width: 721px) {
+  .tasks-main-board .task-board {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    grid-template-rows: minmax(100%, max-content);
+    align-items: stretch;
+  }
+
+  .tasks-main-board .task-col {
+    width: 18rem;
+  }
+
+  .tasks-main-board .task-section-insert-col {
+    width: var(--insert-w);
+  }
+}
+
 /* A column head is the name, its count and its menu; no rule under it. */
 .task-col > .task-group-head {
   align-items: center;
